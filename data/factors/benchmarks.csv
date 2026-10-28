@@ -1,0 +1,10 @@
+category,kg_per_m2,basis
+Exterior walls,29.3,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)
+Roof,13.3,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)
+Upper floors,10.8,median of the 6 multi-storey CMHC Alberta houses (A1-A3 per m2 of floor)
+Interior walls,7.1,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)
+Windows and doors,12.2,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)
+Concrete,43.6,median of the 7 CMHC Alberta houses (slab + grade beam; basements would be higher)
+Rebar,8.6,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)
+Slab insulation and base,7.9,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)
+Foundation insulation,2.6,median of the 7 CMHC Alberta houses measured in full (A1-A3 per m2 of floor)

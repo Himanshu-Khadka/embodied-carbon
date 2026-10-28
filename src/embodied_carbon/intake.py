@@ -98,16 +98,45 @@ def index_sheets(pdf_path):
 
 def find_sheet(pdf_path, title_start, discipline="A"):
     """0-based page index and title of the first sheet of a discipline
-    (A = architectural, S = structural) whose title starts with title_start."""
+    (A = architectural, S = structural) whose title starts with title_start.
+
+    Sets without a CMHC-style title block: the page where the words appear
+    in the biggest type (a view title is printed larger than notes)."""
     for sheet in index_sheets(pdf_path):
         if sheet["sheet_no"].startswith(discipline) and sheet["title"].startswith(
             title_start
         ):
             return sheet["page"] - 1, sheet["title"]
+    found = page_with_heading(pdf_path, title_start)
+    if found is not None:
+        return found, title_start
     raise ValueError(f"no {discipline} sheet titled {title_start!r}")
 
 
-FLOORS = ("MAIN", "SECOND", "THIRD", "FOURTH")
+@cache
+def page_with_heading(pdf_path, words):
+    """Page index where `words` start a line in the largest type, or None."""
+    best = None
+    doc = pymupdf.open(pdf_path)
+    for index, page in enumerate(doc):
+        for block in page.get_text("dict")["blocks"]:
+            for line in block.get("lines", []):
+                text = " ".join(span["text"] for span in line["spans"]).strip().upper()
+                if text.startswith(words):
+                    size = max(span["size"] for span in line["spans"])
+                    if best is None or size > best[0]:
+                        best = (size, index)
+    doc.close()
+    return best[1] if best else None
+
+
+# Names each storey's plan goes by, bottom up (first match per storey wins).
+FLOORS = (
+    ("MAIN", "GROUND", "FIRST"),
+    ("SECOND", "UPPER"),
+    ("THIRD",),
+    ("FOURTH",),
+)
 
 
 def floor_plans(pdf_path):
@@ -117,13 +146,18 @@ def floor_plans(pdf_path):
     (e.g. "- ENHANCED ACCESSIBILITY") is another layout of the same floor.
     """
     plans = []
-    for floor in FLOORS:
-        view = f"{floor} FLOOR PLAN"
-        try:
-            index, title = find_sheet(pdf_path, view)
-        except ValueError:
+    for names in FLOORS:
+        for floor in names:
+            view = f"{floor} FLOOR PLAN"
+            try:
+                index, title = find_sheet(pdf_path, view)
+            except ValueError:
+                continue
+            if index not in [p[0] for p in plans]:
+                plans.append((index, title, view))
+                break
+        else:
             break
-        plans.append((index, title, view))
     return plans
 
 

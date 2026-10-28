@@ -23,7 +23,7 @@ from embodied_carbon.concrete import PT_TO_MM, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans
 from embodied_carbon.openings import exterior_door_types, read_schedules
 from embodied_carbon.roof import roof_takeoff
-from embodied_carbon.walls import WALL_STROKE, exterior_outline, wall_takeoff
+from embodied_carbon.walls import exterior_outline, wall_stroke, wall_takeoff
 
 INSET_MARGIN_MM = 60  # past the exterior wall's inner face
 MIN_PIECE_MM = 50  # shorter bits are hatching or line joins
@@ -45,10 +45,11 @@ def face_lines(page, inside, mm_per_pt):
     Returns {True: [(y, x0, x1)] horizontal, False: [(x, y0, y1)] vertical}.
     """
     lines = {True: [], False: []}
+    stroke = wall_stroke(page)
     for drawing in page.get_drawings():
         color = drawing.get("color")
         if (
-            abs((drawing.get("width") or 0) - WALL_STROKE) > 0.01
+            abs((drawing.get("width") or 0) - stroke) > 0.01
             or not color
             or max(color) > 0.05
         ):
@@ -109,11 +110,14 @@ def vaulted_rise(roof, assemblies):
     return main["rise_m"] / 2 if "VAULTED" in title else 0.0
 
 
-def partition_takeoff(pdf_path, walls=None):
+def partition_takeoff(pdf_path, walls=None, assemblies=None):
     doc = pymupdf.open(pdf_path)
-    assemblies = parse_assemblies(pdf_path)
+    assemblies = assemblies or parse_assemblies(pdf_path)
     walls = walls or wall_takeoff(pdf_path)
-    extra = vaulted_rise(roof_takeoff(pdf_path), assemblies)
+    try:
+        extra = vaulted_rise(roof_takeoff(pdf_path), assemblies)
+    except ValueError:  # no roof plan: storey heights only
+        extra = 0.0
     plans = floor_plans(pdf_path)
 
     tag_counts = Counter(
@@ -124,6 +128,13 @@ def partition_takeoff(pdf_path, walls=None):
     )
     # Only types actually tagged on the plans can be picked.
     types = {t: wall_thickness(a) for t, a in assemblies.items() if t in tag_counts}
+    if not types:  # no P tags on the plans: one typical partition type
+        tag = (
+            "P"
+            if "P" in assemblies
+            else next((t for t in assemblies if t.startswith("P")), "P")
+        )
+        types = {tag: wall_thickness(assemblies[tag]) if tag in assemblies else 114}
 
     try:
         schedule_page = doc[find_sheet(pdf_path, "OPENINGS SCHEDULE")[0]]
@@ -139,10 +150,10 @@ def partition_takeoff(pdf_path, walls=None):
         mm_per_pt = PT_TO_MM * view_scale(page, view)
         # The outline is the outside face; step in by the exterior wall's
         # own thickness so its inner face isn't taken for an interior wall.
+        wall_type = walls["storeys"][k]["wall_type"]
         inset = (
-            wall_thickness(assemblies[walls["storeys"][k]["wall_type"]])
-            + INSET_MARGIN_MM
-        )
+            wall_thickness(assemblies[wall_type]) if wall_type in assemblies else 300
+        ) + INSET_MARGIN_MM
         inside = exterior_outline(page, mm_per_pt).buffer(-inset / mm_per_pt)
         lines = face_lines(page, inside, mm_per_pt)
         total = sum(

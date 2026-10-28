@@ -31,15 +31,39 @@ SCAN_MM = 50  # row/column spacing when tracing the outline
 FLOOR_LEVELS = ("GROUND FLOOR", "T/O F/F SECOND", "T/O F/F THIRD", "T/O F/F FOURTH")
 EAVE_LEVEL = ("U/S ROOF FRAMING",)
 TOP_LEVEL = ("TOP OF ROOF", "T/O ROOF", "T/0 ROOF")
+DEFAULT_STOREY_M = 2.7  # 2.4 m ceiling + floor depth, when no level markers
+
+
+def wall_stroke(page):
+    """Line weight of the cut walls: CMHC sets use 1.42 pt; otherwise the
+    heaviest black weight that draws a lot of line (walls are the boldest
+    long lines on a plan)."""
+    lengths = Counter()
+    for drawing in page.get_drawings():
+        color = drawing.get("color")
+        if not color or max(color) > 0.05:
+            continue
+        width = round(drawing.get("width") or 0, 2)
+        for item in drawing["items"]:
+            if item[0] == "l":
+                lengths[width] += abs(item[2] - item[1])
+    if lengths[WALL_STROKE] > 0:
+        return WALL_STROKE
+    total = sum(lengths.values())
+    heavy = [w for w, n in lengths.items() if w >= 0.5 and n > 0.05 * total]
+    if not heavy:
+        raise ValueError("no heavy wall lines found on the plan")
+    return max(heavy)
 
 
 def wall_pieces(page, half_band):
     """Every cut wall line on a plan, grown into a solid band."""
     pieces = []
+    stroke = wall_stroke(page)
     for drawing in page.get_drawings():
         color = drawing.get("color")
         if (
-            abs((drawing.get("width") or 0) - WALL_STROKE) > 0.01
+            abs((drawing.get("width") or 0) - stroke) > 0.01
             or not color
             or max(color) > 0.05  # grey lines of the same weight are grid lines
         ):
@@ -131,7 +155,7 @@ def wall_lengths(outline, mm_per_pt):
 def main_wall_type(page):
     """The exterior wall tag used most on the plan (W1, W2...)."""
     tags = [w[4] for w in page.get_text("words") if re.fullmatch(r"W\d+", w[4])]
-    return Counter(tags).most_common(1)[0][0]
+    return Counter(tags).most_common(1)[0][0] if tags else "W1"
 
 
 def levels(doc, pdf_path):
@@ -141,7 +165,10 @@ def levels(doc, pdf_path):
     """
     found = {}
     for title in ("ELEVATIONS", "SECTIONS"):
-        words = doc[find_sheet(pdf_path, title)[0]].get_text("words")
+        try:
+            words = doc[find_sheet(pdf_path, title)[0]].get_text("words")
+        except ValueError:
+            continue
         for w in words:
             if re.fullmatch(r"-?\d+\.\d{3}", w[4]):
                 above = sorted(
@@ -172,8 +199,12 @@ def storey_heights(found, n_storeys, roof):
     for k in range(n_storeys):
         if k + 1 < len(floors):
             heights.append((floors[k + 1] - floors[k], "level markers"))
-        elif eave is not None:
+        elif eave is not None and k < len(floors):
             heights.append((eave - floors[k], "level markers (U/S ROOF FRAMING)"))
+        elif not roof or k >= len(floors) or level(found, TOP_LEVEL) is None:
+            heights.append(
+                (DEFAULT_STOREY_M, "NOT ON DRAWINGS: no level markers, 2.7 m assumed")
+            )
         else:
             # No eave marker: the eave sits one roof rise below the top of
             # the roof (rise = slope x run of the biggest roof face).
@@ -195,7 +226,7 @@ def wall_above_eaves(roof):
     has a full-height wall along its high edge.
     """
     area = run = 0.0
-    for face in roof["faces"]:
+    for face in roof["faces"] if roof else []:
         area += face["run_m"] * face["rise_m"]
         run += 2 * face["run_m"]
         if sum(f["tag"] == face["tag"] for f in roof["faces"]) == 1 and face["rise_m"]:
@@ -206,9 +237,14 @@ def wall_above_eaves(roof):
 
 def wall_takeoff(pdf_path):
     doc = pymupdf.open(pdf_path)
-    roof = roof_takeoff(pdf_path)
+    try:
+        roof = roof_takeoff(pdf_path)
+    except ValueError:  # no roof plan: heights from markers or defaults
+        roof = None
     found = levels(doc, pdf_path)
     plans = floor_plans(pdf_path)
+    if not plans:
+        raise ValueError("no floor plan sheet found")
     heights = storey_heights(found, len(plans), roof)
 
     storeys = []

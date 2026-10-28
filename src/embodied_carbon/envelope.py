@@ -26,6 +26,7 @@ from embodied_carbon.steel import steel_takeoff
 from embodied_carbon.walls import wall_takeoff
 
 FACTORS_DIR = Path(__file__).resolve().parents[2] / "data/factors"
+TYPICAL_CSV = Path(__file__).resolve().parents[2] / "data/assemblies/typical.csv"
 LUMBER_DEPTH_MM = {4: 89, 6: 140, 8: 184, 10: 235, 12: 286}  # 2x? -> actual depth
 SHEET_HEIGHT_M = 2.44  # 1220 x 2440 sheathing: blocking at horizontal edges
 
@@ -41,8 +42,30 @@ CHANNEL_SPACING_MM = 600  # when the layer gives no spacing
 IJOIST_FLANGE_MM2 = 2 * 38 * 63  # 38x63 flanges top and bottom
 IJOIST_WEB_MM = 9.5  # OSB web
 
+
+def typical_assembly(tag):
+    """Code-typical build-up for a tag the drawings don't describe: the
+    exact tag (F1, N1) if listed, else by its letter (W, R, F, P)."""
+    with open(TYPICAL_CSV, newline="") as f:
+        rows = list(csv.DictReader(f))
+    key = tag if any(r["tag"] == tag for r in rows) else tag[0]
+    rows = [r for r in rows if r["tag"] == key]
+    if not rows:
+        raise ValueError(f"no typical build-up for {tag}")
+    return {
+        "title": rows[0]["title"],
+        "typical": True,
+        "layers": [
+            {"thickness_mm": float(r["thickness_mm"]), "material": r["material"]}
+            for r in rows
+        ],
+    }
+
+
 # First match wins. (keywords, material, which part of the layer is solid)
 RULES = [
+    (("TYPICAL VINYL SIDING",), "vinyl_siding", "surface"),
+    (("TYPICAL ASPHALT SHINGLES",), "asphalt_shingles", "surface"),
     (("CLADDING PLACE HOLDER",), "fibre_cement_cladding", "surface"),
     (("ROOFING PLACEHOLDER",), "steel_roofing", "surface"),
     (("PLACE HOLDER", "PLACEHOLDER"), None, None),
@@ -326,6 +349,10 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
         if material == "concrete":
             continue
         note = next((n for k, n in LAYER_NOTES.items() if k in text), "")
+        if assembly.get("typical"):
+            note = "NOT ON DRAWINGS: typical code build-up" + (
+                f"; {note}" if note else ""
+            )
         thickness = layer["thickness_mm"]
         if part in ("framing", "joists"):
             thickness = thickness or frame["depth"]
@@ -559,11 +586,14 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "unit": "m3",
                 "material": "concrete",
                 "kgco2e": c["kgco2e"],
-                "status": "measured",
+                "status": c.get("status", "measured"),
                 "sheets": ", ".join(
                     n for n in (refs["foundation"], refs["notes"].split(", ")[0]) if n
+                )
+                or refs["plans"].split(", ")[0],
+                "note": c.get(
+                    "note", f"{c['plan_area_m2']:.1f} m2 x {c['depth_m'] * 1000:.0f} mm"
                 ),
-                "note": f"{c['plan_area_m2']:.1f} m2 x {c['depth_m'] * 1000:.0f} mm",
                 "factor": f"{mix['source']}, {mix['epd_id']}, valid to {mix['valid_until']}",
                 "factor_key": mix["mix"],
             }
@@ -616,6 +646,13 @@ LOST = {
     "partitions": "interior walls",
     "floor": "upper floor assembly",
 }
+# What happens instead when a step can't run (default: left out).
+ACTIONS = {
+    "assemblies": "typical code build-ups used for every assembly (assumed)",
+    "framing": "typical sizes used (assumed)",
+    "concrete": "estimated from the floor outline: typical slab and frost wall (assumed)",
+    "floor": "typical I-joist floor used (assumed)",
+}
 NO_FRAMING = {
     "stud_depth": 140,
     "stud_spacing": DEFAULTS["spacing_mm"],
@@ -630,6 +667,105 @@ NO_FRAMING = {
 }
 
 
+TYPICAL_SLAB_M = 0.100  # NBC 9.16.4.3: 75 mm minimum; 100 mm is usual
+FROST_WALL_M = (0.200, 1.2)  # thickness, height below grade (NBC 9.12.2 frost)
+FOOTING_M = (0.500, 0.150)  # width, depth (NBC 9.15.3 minimums, rounded up)
+
+
+def typical_concrete(walls):
+    """Foundation concrete when there's no readable foundation plan: slab
+    under the ground floor outline, frost wall and footing round it."""
+    from embodied_carbon.concrete import load_factors as concrete_factors
+    from embodied_carbon.concrete import match_factor
+
+    ground = walls["storeys"][0]
+    perimeter = ground["perimeter_m"]
+    mixes = concrete_factors()
+    note = "NOT ON DRAWINGS: typical foundation assumed"
+    lines = [
+        {
+            "element": "Foundation wall + footing (typical)",
+            "plan_area_m2": perimeter * FROST_WALL_M[0],
+            "depth_m": FROST_WALL_M[1],
+            "volume_m3": perimeter
+            * (FROST_WALL_M[0] * FROST_WALL_M[1] + FOOTING_M[0] * FOOTING_M[1]),
+            "mix": {"strength_mpa": 25, "air": "yes", "exposure": ""},
+            "status": "assumed",
+            "note": note,
+        },
+        {
+            "element": "Slab on grade (typical 100 mm)",
+            "plan_area_m2": ground["floor_area_m2"],
+            "depth_m": TYPICAL_SLAB_M,
+            "volume_m3": ground["floor_area_m2"] * TYPICAL_SLAB_M,
+            "mix": {"strength_mpa": 25, "air": "no", "exposure": "N"},
+            "status": "assumed",
+            "note": note,
+        },
+    ]
+    for line in lines:
+        line["factor"] = match_factor(mixes, line["mix"])
+        line["kgco2e"] = line["volume_m3"] * float(line["factor"]["gwp_kgco2e_per_m3"])
+    return {"lines": lines}
+
+
+SQFT_TO_M2 = 0.09290304
+AREA_TEXT = re.compile(
+    r"(?:(?:GROSS|TOTAL|BUILDING|FLOOR|LIVING|HEATED|CONDITIONED)\s+(?:FLOOR\s+)?AREA"
+    r"|BUILDING FOOTPRINT)"
+    r"[^\d]{0,40}?([\d,]+(?:\.\d+)?)\s*(M2|M\u00b2|SQ\.?\s*M|SQ\.?\s*FT|SF|FT2|FT\u00b2)",
+)
+
+
+def text_floor_area(doc):
+    """Biggest floor area printed on the drawings (area tables, code
+    matrix), in m2, with the page it is on; None if there isn't one."""
+    best = None
+    for index, page in enumerate(doc):
+        text = " ".join(page.get_text().upper().split())
+        storeys = re.search(r"NUMBER OF STOREYS\s*(\d)", text)
+        for match in AREA_TEXT.finditer(text):
+            value, unit = match.groups()
+            m2 = float(value.replace(",", ""))
+            if "F" in unit:
+                m2 *= SQFT_TO_M2
+            if "FOOTPRINT" in match.group(0) and storeys:
+                m2 *= int(storeys.group(1))  # footprint x storeys
+            if 10 < m2 < 5000 and (best is None or m2 > best[0]):
+                best = (m2, index + 1)
+    return best
+
+
+BENCHMARKS_CSV = FACTORS_DIR / "benchmarks.csv"
+
+
+def benchmark_rows(rows, floor_area, page):
+    """Rough rows (kgCO2e per m2 of floor) for every category the takeoff
+    couldn't measure. Used only when no floor plan could be measured."""
+    with open(BENCHMARKS_CSV, newline="") as f:
+        marks = list(csv.DictReader(f))
+    have = {row["category"] for row in rows}
+    return [
+        {
+            "category": m["category"],
+            "assembly": "EST",
+            "item": f"{m['category'].lower()}: rough estimate by floor area",
+            "qty": floor_area,
+            "unit": "m2",
+            "material": "benchmark",
+            "kgco2e": floor_area * float(m["kg_per_m2"]),
+            "kg_per_unit": float(m["kg_per_m2"]),
+            "status": "assumed",
+            "sheets": f"page {page} (floor area in text)" if page else "",
+            "note": f"NOT MEASURED: {m['kg_per_m2']} kgCO2e/m2, {m['basis']}",
+            "factor": "Benchmark from this tool's own full takeoffs (not an EPD)",
+            "factor_key": "benchmark",
+        }
+        for m in marks
+        if m["category"] not in have
+    ]
+
+
 def attempt(gaps, step, fn, *args, default=None):
     """Run one takeoff step; if the drawings don't let it run, record a gap
     and carry on with the rest instead of failing the whole set."""
@@ -637,7 +773,12 @@ def attempt(gaps, step, fn, *args, default=None):
         return fn(*args)
     except Exception as e:  # noqa: BLE001 - any failure in a step becomes a gap
         gaps.append(
-            {"step": step, "lost": LOST[step], "reason": str(e) or type(e).__name__}
+            {
+                "step": step,
+                "lost": LOST[step],
+                "reason": str(e) or type(e).__name__,
+                "action": ACTIONS.get(step, "not counted"),
+            }
         )
         return default
 
@@ -664,22 +805,32 @@ def envelope_takeoff(pdf_path):
         pdf_path,
         default={"lines": [], "window_styles": {}, "door_types": {}, "glazing": None},
     )
+    if concrete is None and walls:
+        concrete = typical_concrete(walls)
+    elif concrete is None:
+        for g in gaps:
+            if g["step"] == "concrete":
+                g["action"] = "not counted"
     beam, slab = concrete["lines"] if concrete else (None, None)
     concrete_kg = beam["kgco2e"] + slab["kgco2e"] if concrete else 0.0
 
+    have_table = bool(assemblies)
+
     def layers_of(tag, what):
-        """The A003 recipe for a tag, or None (and a gap) when it isn't there."""
-        if tag in assemblies:
-            return assemblies[tag]
-        if assemblies:  # table read, but this type isn't in it
-            gaps.append(
-                {
-                    "step": "assemblies",
-                    "lost": what,
-                    "reason": f"{tag} not in the assembly table",
-                }
-            )
-        return None
+        """The A003 recipe for a tag; a typical build-up (and a gap) when the
+        drawings don't give one."""
+        if tag not in assemblies:
+            assemblies[tag] = typical_assembly(tag)
+            if have_table:  # table read, but this type isn't in it
+                gaps.append(
+                    {
+                        "step": "assemblies",
+                        "lost": what,
+                        "reason": f"{tag} not in the assembly table",
+                        "action": "typical code build-up used (assumed)",
+                    }
+                )
+        return assemblies[tag]
 
     joist_spacing = f["tji"][1] if f["tji"] else DEFAULTS["spacing_mm"]
     if not f["tji"]:
@@ -736,12 +887,18 @@ def envelope_takeoff(pdf_path):
         parts.append((tag, area, frame, ceiling))
 
     partitions = {"storeys": [], "thickness_mm": {}, "lengths_m": {}, "areas_m2": {}}
-    if walls and assemblies:
+    if walls:
         partitions = attempt(
-            gaps, "partitions", partition_takeoff, pdf_path, walls, default=partitions
+            gaps,
+            "partitions",
+            partition_takeoff,
+            pdf_path,
+            walls,
+            assemblies if have_table else {"P": typical_assembly("P")},
+            default=partitions,
         )
     for tag, area in sorted(partitions["areas_m2"].items()):
-        assembly = assemblies[tag]
+        assembly = layers_of(tag, "interior wall layers")
         framing = next(
             (
                 layer
@@ -775,7 +932,10 @@ def envelope_takeoff(pdf_path):
 
     floor = attempt(gaps, "floor", floor_type, doc, pdf_path, assemblies)
     upper = sum(s["floor_area_m2"] for s in walls["storeys"][1:]) if walls else 0
-    if upper and floor:
+    if upper and not floor:
+        floor = "F"
+    if upper:
+        layers_of(floor, "upper floor layers")
         depth = f["tji"][0] if f["tji"] else 302
         frame = {"m3": 0.0, "depth": depth, "joist_spacing": joist_spacing}
         frame["m3"] = upper / (joist_spacing / 1000) * ijoist_m3_per_m(depth)
@@ -803,6 +963,25 @@ def envelope_takeoff(pdf_path):
     refs = sheet_refs(pdf_path)
     rows = boq_rows(lines, factors, concrete, steel, refs)
     floor_area = sum(s["floor_area_m2"] for s in walls["storeys"]) if walls else 0.0
+    if not walls:
+        # Last resort: no plan could be measured. Floor area from the
+        # drawings' text gives a rough estimate of the frame and envelope.
+        found = text_floor_area(pymupdf.open(pdf_path))
+        floor_area, page = found or (0.0, None)
+        rows += benchmark_rows(rows, floor_area, page)
+        if page:
+            notes.append(
+                f"Floor area {floor_area:.0f} m2 read from text on page {page}"
+            )
+        else:
+            gaps.append(
+                {
+                    "step": "walls",
+                    "lost": "floor area",
+                    "reason": "no floor plan measured and no floor area printed",
+                    "action": "enter the floor area under project facts for a rough estimate",
+                }
+            )
     return {
         "boq": rows,
         "total_kg": sum(row["kgco2e"] for row in rows),

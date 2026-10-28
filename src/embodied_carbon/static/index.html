@@ -139,7 +139,8 @@ function rowKg(withSwaps = true) {
   for (const s of R.swaps) if (withSwaps && active[s.group] === s.id)
     for (const [i, kg] of s.rows) swapAfter[i] = kg / R.boq[i].kgco2e;
   return R.boq.map((r, i) => {
-    const base = r.qty ? r.kgco2e * qty[i] / r.qty : r.kgco2e;
+    const base = r.kg_per_unit != null ? qty[i] * r.kg_per_unit
+      : r.qty ? r.kgco2e * qty[i] / r.qty : r.kgco2e;
     return base * (swapAfter[i] ?? 1);
   });
 }
@@ -167,11 +168,11 @@ function render() {
   for (const s of R.swaps) if (active[s.group] === s.id) s.rows.forEach(([i]) => swapped.add(i));
 
   document.getElementById("main").innerHTML = `
-    ${gaps.length ? `<div class="gaps"><h2>Gap report: ${gaps.length} item${gaps.length > 1 ? "s" : ""} could not be read, so they are not in the total</h2><ul>
-      ${gaps.map(g => `<li><b>${esc(g.lost)}</b> <span class="why">(${esc(g.reason)})</span></li>`).join("")}</ul></div>` : ""}
+    ${gaps.length ? `<div class="gaps"><h2>Gap report: ${gaps.length} thing${gaps.length > 1 ? "s" : ""} could not be read from these drawings</h2><ul>
+      ${gaps.map(g => `<li><b>${esc(g.lost)}</b>: ${esc(g.action || "not counted")} <span class="why">(${esc(g.reason)})</span></li>`).join("")}</ul></div>` : ""}
     <div class="cards">
       <div class="card"><div class="k">Total, ${esc(R.module)}</div><div class="v">${fmt(total)}</div><div class="s">kgCO2e · ${esc(R.name)}</div></div>
-      <div class="card"><div class="k">Intensity</div><div class="v">${area ? fmt(total / area) : "n/a"}</div><div class="s">${area ? `kgCO2e per m² of floor (${fmt(area)} m², ${+facts.area ? "entered" : "measured to outside face"})` : "floor area not found: enter it under project facts"}</div></div>
+      <div class="card"><div class="k">Intensity</div><div class="v">${area ? fmt(total / area) : "n/a"}</div><div class="s">${area ? `kgCO2e per m² of floor (${fmt(area)} m², ${+facts.area ? "entered" : esc(R.area_source || "measured to outside face")})` : "floor area not found: enter it under project facts"}</div></div>
       <div class="card"><div class="k">Saved by swaps</div><div class="v saved">${fmt(Math.max(saved, 0))}</div><div class="s">${fmt(before ? 100 * Math.max(saved, 0) / before : 0, 1)}% of the original</div></div>
       <div class="card"><div class="k">Read from drawings</div><div class="v">${fmt(total ? 100 * (1 - byStatus.assumed / total) : 0)}%</div>
         <div class="split"><span style="width:${pct(byStatus.measured)}%;background:var(--accent)"></span><span style="width:${pct(byStatus.inferred)}%;background:#2a5c9a"></span><span style="width:${pct(byStatus.assumed)}%;background:var(--warn)"></span></div>
@@ -268,6 +269,8 @@ function wire() {
       }
     }
     else facts[k] = k === "area" ? (parseFloat(v) > 0 ? v : "") : v;
+    if (k === "area")  // the rough estimate scales with the floor area
+      R.boq.forEach((r, i) => { if (r.material === "benchmark") qty[i] = +facts.area || r.qty; });
     render();
   });
   document.querySelectorAll("[data-by]").forEach(b => b.onclick = () => { byAssembly = b.dataset.by === "1"; render(); });

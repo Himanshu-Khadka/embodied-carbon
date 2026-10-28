@@ -112,3 +112,43 @@ def test_every_boq_row_names_its_sheets():
         assert row["status"] in ("measured", "inferred", "assumed")
     framing = [row for row in r["boq"] if "STUD FRAMING" in row["item"]]
     assert framing and all(row["status"] == "inferred" for row in framing)
+
+
+@pytest.mark.slow
+def test_architectural_sheets_only_still_gives_a_total(tmp_path):
+    import pymupdf
+
+    from embodied_carbon.envelope import envelope_takeoff
+
+    src = drawings("AB_ADU_01")
+    doc = pymupdf.open(src)
+    doc.select(range(19))  # cover + architectural sheets, no structural
+    pdf = tmp_path / "arch_only.pdf"
+    doc.save(pdf)
+    r = envelope_takeoff(str(pdf))
+    concrete = [row for row in r["boq"] if row["category"] == "Concrete"]
+    assert concrete and all(row["status"] == "assumed" for row in concrete)
+    assert r["total_kg"] > 10000
+
+
+def test_floor_area_from_text():
+    import pymupdf
+
+    from embodied_carbon.envelope import text_floor_area
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((50, 50), "NUMBER OF STOREYS 2")
+    page.insert_text((50, 70), "BUILDING FOOTPRINT 78.87 sq. m")
+    assert text_floor_area(doc)[0] == pytest.approx(157.74)
+    doc = pymupdf.open()
+    doc.new_page().insert_text((50, 50), "TOTAL FLOOR AREA: 1,850 SQ FT")
+    assert text_floor_area(doc)[0] == pytest.approx(171.87, rel=1e-3)
+
+
+def test_imperial_scale():
+    from embodied_carbon.concrete import scale_in
+
+    assert scale_in('FLOOR PLAN SCALE: 1/4" = 1\'-0"') == 48
+    assert scale_in('SCALE 3/16" = 1\'-0"') == 64
+    assert scale_in("1 : 50") == 50

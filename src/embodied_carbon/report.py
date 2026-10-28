@@ -19,7 +19,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 6  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 8  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -115,7 +115,10 @@ def build_report(pdf_path):
         "intensity": total / r["floor_area_m2"] if r["floor_area_m2"] else None,
         "assumed_share": assumed / total if total else 0.0,
         "gaps": r["gaps"],
-        "pile_length_m": PILE_LENGTH_M,  # default; the app lets the user change it
+        "pile_length_m": PILE_LENGTH_M,
+        "area_source": "measured to outside face"
+        if r["walls"]
+        else "read from drawing text",  # default; the app lets the user change it
         "sheets": [
             {"sheet_no": x["sheet_no"], "title": x["title"], "page": x["page"]}
             for x in r["sheets"]

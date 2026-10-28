@@ -28,20 +28,35 @@ def find_foundation_plan(pdf_path):
     raise ValueError("no structural FOUNDATION PLAN sheet found")
 
 
+def scale_in(text):
+    """'1 : 50' -> 50; imperial '1/4" = 1'-0"' -> 48; else None."""
+    match = re.search(r"\b1\s*:\s*(\d+)", text)
+    if match:
+        return int(match.group(1))
+    match = re.search(
+        r"(\d+)\s*/\s*(\d+)\s*(?:\"|''|IN)\s*=\s*1\s*(?:'|FT)\s*-?\s*0?",
+        text.upper().replace("\u2019", "'").replace("\u201d", '"'),
+    )
+    if match:
+        return round(12 * int(match.group(2)) / int(match.group(1)))
+    return None
+
+
 def view_scale(page, view_title):
     """Read the '1 : 50' printed next to a view title, return 50."""
     for block in page.get_text("blocks"):
         text = block[4]
-        if view_title in text:
-            match = re.search(r"1\s*:\s*(\d+)", text)
-            if match:
-                return int(match.group(1))
-    # Otherwise take the nearest "1 : N" just below the title.
+        if view_title in text.upper() and scale_in(text):
+            return scale_in(text)
+    # Otherwise take the nearest scale just below the title.
     for title in page.search_for(view_title):
         below = pymupdf.Rect(title.x0 - 40, title.y0, title.x1 + 40, title.y1 + 30)
-        match = re.search(r"1\s*:\s*(\d+)", page.get_textbox(below))
-        if match:
-            return int(match.group(1))
+        if scale_in(page.get_textbox(below)):
+            return scale_in(page.get_textbox(below))
+    # Last: a single scale used on the whole sheet (title block).
+    scales = {scale_in(b[4]) for b in page.get_text("blocks")} - {None}
+    if len(scales) == 1:
+        return scales.pop()
     raise ValueError(f"no scale found next to {view_title!r}")
 
 
