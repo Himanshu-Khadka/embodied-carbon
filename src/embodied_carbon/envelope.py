@@ -21,6 +21,7 @@ from embodied_carbon.concrete import concrete_takeoff
 from embodied_carbon.intake import find_sheet
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
+from embodied_carbon.steel import steel_takeoff
 from embodied_carbon.walls import wall_takeoff
 
 FACTORS_CSV = Path(__file__).resolve().parents[2] / "data/factors/materials.csv"
@@ -263,6 +264,7 @@ def envelope_takeoff(pdf_path):
         "pieces": {"wall": wall_pieces, "roof": roof_pieces},
         "notes": notes,
         "concrete_kg": concrete_kg,
+        "steel": steel_takeoff(pdf_path)["carbon"],
     }
 
 
@@ -312,7 +314,13 @@ if __name__ == "__main__":
     envelope_kg = sum(kg for _, kg in totals.values())
     print(f"{'Envelope total':<30}{envelope_kg:>9.0f}")
     print(f"{'Concrete (Phase 1)':<30}{r['concrete_kg']:>9.0f}")
-    print(f"{'Total so far, A1-A3':<30}{envelope_kg + r['concrete_kg']:>9.0f} kgCO2e")
+    steel = r["steel"]
+    print(f"{'Rebar':<30}{steel['rebar']:>9.0f}")
+    print(
+        f"{'Screw piles (length assumed)':<30}{steel['steel_pipe'] + steel['steel_plate']:>9.0f}"
+    )
+    total = envelope_kg + r["concrete_kg"] + sum(steel.values())
+    print(f"{'Total so far, A1-A3':<30}{total:>9.0f} kgCO2e")
     print()
     print("Not counted yet (no factor, or no thickness on A003):")
     for item in skipped:
