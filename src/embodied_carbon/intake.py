@@ -97,6 +97,17 @@ def index_sheets(pdf_path):
     return records
  
  
+def find_sheet(pdf_path, title_start, discipline="A"):
+    """0-based page index and title of the first sheet of a discipline
+    (A = architectural, S = structural) whose title starts with title_start."""
+    for sheet in index_sheets(pdf_path):
+        if sheet["sheet_no"].startswith(discipline) and sheet["title"].startswith(
+            title_start
+        ):
+            return sheet["page"] - 1, sheet["title"]
+    raise ValueError(f"no {discipline} sheet titled {title_start!r}")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: python -m embodied_carbon.intake <drawings.pdf>")

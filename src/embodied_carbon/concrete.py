@@ -36,6 +36,12 @@ def view_scale(page, view_title):
             match = re.search(r"1\s*:\s*(\d+)", text)
             if match:
                 return int(match.group(1))
+    # Otherwise take the nearest "1 : N" just below the title.
+    for title in page.search_for(view_title):
+        below = pymupdf.Rect(title.x0 - 40, title.y0, title.x1 + 40, title.y1 + 30)
+        match = re.search(r"1\s*:\s*(\d+)", page.get_textbox(below))
+        if match:
+            return int(match.group(1))
     raise ValueError(f"no scale found next to {view_title!r}")
 
 
