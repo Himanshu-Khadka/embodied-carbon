@@ -18,41 +18,86 @@ import pymupdf
 
 from embodied_carbon.assemblies import parse_assemblies
 from embodied_carbon.concrete import concrete_takeoff
-from embodied_carbon.intake import find_sheet
+from embodied_carbon.intake import find_sheet, index_sheets
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.steel import steel_takeoff
 from embodied_carbon.walls import wall_takeoff
 
-FACTORS_CSV = Path(__file__).resolve().parents[2] / "data/factors/materials.csv"
+FACTORS_DIR = Path(__file__).resolve().parents[2] / "data/factors"
 LUMBER_DEPTH_MM = {4: 89, 6: 140, 8: 184, 10: 235, 12: 286}  # 2x? -> actual depth
 SHEET_HEIGHT_M = 2.44  # 1220 x 2440 sheathing: blocking at horizontal edges
 
 # Used only when the drawings don't give a value. Printed with the results.
 DEFAULTS = {"spacing_mm": 400, "plates": 3, "column_plies": 4, "header_plies": 3}
 
+# NOT ON DRAWINGS. Sizes the drawings leave to the supplier; printed with
+# the results whenever they are used.
+TRUSS_MEMBER_MM = 89  # 38x89 chords and webs (truss supplier designs the truss)
+ZGIRT_KG_M = 0.83  # 18 ga (1.2 mm) Z, 25 + 38 + 25 mm developed width
+CHANNEL_KG_M = 0.35  # 25 ga (0.45 mm) resilient channel, ~100 mm developed
+CHANNEL_SPACING_MM = 600  # when the layer gives no spacing
+IJOIST_FLANGE_MM2 = 2 * 38 * 63  # 38x63 flanges top and bottom
+IJOIST_WEB_MM = 9.5  # OSB web
+
 # First match wins. (keywords, material, which part of the layer is solid)
 RULES = [
     (("PLACE HOLDER", "PLACEHOLDER"), None, None),
     (("CONCRETE", "GRADE BEAM"), "concrete", None),  # counted in concrete.py
-    (("STRAPPING", "FURRING"), "softwood_lumber", "strapping"),
-    (("STUD FRAMING", "ROOF FRAMING"), "softwood_lumber", "framing"),
+    (("METAL Z-GIRT",), "cold_formed_steel", "zgirt"),
+    (("RESILIENT FURRING CHANNEL",), "cold_formed_steel", "channel"),
+    (
+        ("STRAPPING", "FURRING", "PRESSURE TREATED WOOD FRAMING"),
+        "softwood_lumber",
+        "strapping",
+    ),
+    (("WOOD DECKING",), "softwood_lumber", "full"),
+    (("STUD FRAMING", "ROOF FRAMING", "ROOF TRUSS"), "softwood_lumber", "framing"),
+    (("I-JOIST",), "i_joist", "joists"),
     (("PLYWOOD",), "softwood_plywood", "full"),
+    (("NON-COMBUSTIBLE EXTERIOR SHEATHING",), "glass_mat_gypsum_sheathing", "full"),
     (("GYPSUM",), "gypsum_board_type_x", "full"),
     (("GLASS FIBRE BATT",), "fibreglass_batt", "cavity"),
-    (("IN-FILL - SEMI-RIGID MINERAL FIBRE",), "mineral_wool_batt", "cavity"),
+    (("GLASS FIBRE LOOSE FILL",), "fibreglass_loose_fill", "cavity"),
+    (("ACOUSTIC BATT",), "fibreglass_batt", "cavity"),
+    (
+        ("IN-FILL - SEMI-RIGID MINERAL FIBRE", "IN-FILL INSULATION"),
+        "mineral_wool_batt",
+        "cavity",
+    ),
     (("MINERAL FIBRE",), "mineral_wool_board", "full"),
     (("RIGID INSULATION",), "xps_insulation", "full"),
 ]
 
+# Layers whose product type A003 leaves open: what we count, said out loud.
+LAYER_NOTES = {
+    "METAL STUD": "A003 says metal studs; S101 says 38x140 wood studs: wood counted",
+    "ACOUSTIC BATT": "batt type not named: glass fibre batt used",
+    "IN-FILL INSULATION": "in-fill type not named: stone wool batt used",
+    "NON-COMBUSTIBLE EXTERIOR SHEATHING": "product not named: glass-mat gypsum used",
+    "ROOF TRUSS": "truss designed by supplier: Fink truss, 38x89 members (NOT ON DRAWINGS)",
+}
 
-def load_factors(path=FACTORS_CSV):
-    with open(path, newline="") as f:
-        return {row["material"]: row for row in csv.DictReader(f)}
+
+def load_factors(folder=FACTORS_DIR):
+    factors = {}
+    for name in ("materials.csv", "steel.csv"):
+        with open(folder / name, newline="") as f:
+            factors.update({row["material"]: row for row in csv.DictReader(f)})
+    return factors
 
 
 def kg_per_m3(factor):
     return float(factor["gwp_kgco2e"]) / float(factor["declared_volume_m3"])
+
+
+def line_carbon(line, factor):
+    """kgCO2e for one line, in the factor's own declared unit."""
+    if line["unit"] == "kg":
+        return line["qty"] / 1000 * float(factor["gwp_kgco2e_per_tonne"])
+    if line["unit"] == "m":
+        return line["qty"] * float(factor["gwp_kgco2e"])
+    return line["qty"] * kg_per_m3(factor)
 
 
 def classify(layer_text):
@@ -73,12 +118,17 @@ def find(pattern, text, source, notes, default):
 
 
 def framing_rules(doc, pdf_path, notes):
-    """Wall and roof framing read from S101 notes, S103 details, S301 plans."""
+    """Wall, roof and floor framing read from S101 notes, S103 details and
+    the framing plans."""
     s101 = doc[find_sheet(pdf_path, "TYPICAL NOTES", "S")[0]].get_text()
     details = " ".join(
         page.get_text() for page in doc if "WALL DOUBLE TOP PLATE" in page.get_text()
     )
-    s301 = doc[find_sheet(pdf_path, "FRAMING PLANS", "S")[0]].get_text()
+    plans = " ".join(
+        " ".join(doc[s["page"] - 1].get_text().split())
+        for s in index_sheets(pdf_path)
+        if s["sheet_no"].startswith("S") and s["title"].startswith("FRAMING PLANS")
+    )
 
     depth, spacing = find(
         r"WOOD STUDS? WALLS?\s*-\s*38\s*x\s*(\d+)\s*@\s*(\d+)",
@@ -107,12 +157,22 @@ def framing_rules(doc, pdf_path, notes):
     )
     blocking = "PROVIDE BLOCKING AT ALL HORIZONTAL" in s101
 
-    joist_depth, joist_spacing = LUMBER_DEPTH_MM[10], DEFAULTS["spacing_mm"]
-    for size, sp in re.findall(r"\b2x(\d+)\s*@\s*(\d+)\s*mm", s301):
+    joists = None  # sawn roof joists, when the framing plan names them
+    for size, sp in re.findall(r"\b2x(\d+)\s*@\s*(\d+)\s*mm", plans):
         if int(size) >= 8:
-            joist_depth, joist_spacing = LUMBER_DEPTH_MM[int(size)], int(sp)
+            joists = (LUMBER_DEPTH_MM[int(size)], int(sp))
             notes.append(f"S301: 2x{size} @ {sp}mm O/C (roof joists)")
             break
+    truss = re.search(r"WOOD TRUSS\w*\s*@\s*(\d+)\s*mm", plans)
+    if truss:
+        notes.append(f"S301: {truss.group(0)} (roof trusses)")
+        notes.append(
+            f"NOT ON DRAWINGS: truss members 38x{TRUSS_MEMBER_MM}, Fink layout "
+            "(truss supplier designs them)"
+        )
+    tji = re.search(r"(\d+)\s*mm\s*DP\.?\s*TJI\s*@\s*(\d+)\s*mm", plans)
+    if tji:
+        notes.append(f"S301: {tji.group(0)} (floor joists)")
     return {
         "stud_depth": depth,
         "stud_spacing": spacing,
@@ -121,32 +181,51 @@ def framing_rules(doc, pdf_path, notes):
         "header_depth": header_depth,
         "plates": plates,
         "sheathing_blocking": blocking,
-        "joist_depth": joist_depth,
-        "joist_spacing": joist_spacing,
+        "joists": joists,
+        "truss_spacing": int(truss.group(1)) if truss else None,
+        "tji": (int(tji.group(1)), int(tji.group(2))) if tji else None,
     }
 
 
 def wall_framing(walls, openings, f):
     """Lumber in the exterior walls: [(piece, count, total length m, depth mm)]."""
     spacing = f["stud_spacing"] / 1000
-    stud = walls["height_m"] - f["plates"] * 0.038
-    studs = sum(math.ceil(length / spacing) + 1 for length in walls["wall_lengths_m"])
     pieces = {
-        "studs": [studs, studs * stud, f["stud_depth"]],
-        "plates": [f["plates"], f["plates"] * walls["perimeter_m"], f["stud_depth"]],
+        "studs": [0, 0.0, f["stud_depth"]],
+        "plates": [0, 0.0, f["stud_depth"]],
         "opening columns": [0, 0.0, f["stud_depth"]],
         "opening headers": [0, 0.0, f["header_depth"]],
         "cripples above/below": [0, 0.0, f["stud_depth"]],
+        "sheathing blocking": [0, 0.0, f["stud_depth"]],
+        "studs above eaves": [0, 0.0, f["stud_depth"]],
     }
-    if f["sheathing_blocking"] and walls["height_m"] > SHEET_HEIGHT_M:
-        pieces["sheathing blocking"] = [1, walls["perimeter_m"], f["stud_depth"]]
 
     def add(name, count, length):
         pieces[name][0] += count
         pieces[name][1] += count * length
 
+    studs = []  # stud length in each storey
+    for storey in walls["storeys"]:
+        stud = max(storey["height_m"] - f["plates"] * 0.038, 0.0)
+        studs.append(stud)
+        if not stud:
+            continue  # storey sits inside the roof: only its wall ends count
+        n = sum(math.ceil(length / spacing) + 1 for length in storey["wall_lengths_m"])
+        add("studs", n, stud)
+        add("plates", f["plates"], storey["perimeter_m"])
+        if f["sheathing_blocking"] and storey["height_m"] > SHEET_HEIGHT_M:
+            add("sheathing blocking", 1, storey["perimeter_m"])
+    # Triangle and high walls above the eaves: total stud length = area / spacing.
+    n = math.ceil(walls["above_eaves_run_m"] / spacing)
+    pieces["studs above eaves"] = [
+        n,
+        walls["above_eaves_m2"] / spacing,
+        f["stud_depth"],
+    ]
+
     for o in openings:
         width, height, n = o["width_mm"] / 1000, o["height_mm"] / 1000, o["count"]
+        stud = studs[o["storey"]] or max(studs)
         replaced = math.floor(width / spacing)  # studs that fall inside the opening
         add("opening columns", n * 2 * f["columns"], stud)
         add("opening headers", n * f["header_plies"], width + 2 * f["columns"] * 0.038)
@@ -156,54 +235,115 @@ def wall_framing(walls, openings, f):
             max(stud - height - f["header_depth"] / 1000, 0),
         )
         add("studs", -n * replaced, stud)
-    return [(name, *values) for name, values in pieces.items()]
+    return [(name, *values) for name, values in pieces.items() if values[0]]
 
 
-def roof_framing(roof, f):
-    """Joists run down the slope (short side); blocked at both bearing walls."""
-    short, long = sorted(roof["outline_m"])
-    joists = math.ceil(long / (f["joist_spacing"] / 1000)) + 1
+def roof_framing(faces, depth, spacing_mm):
+    """Joists run down the slope of each face; blocked at both ends."""
+    joists = blocking = 0
+    joist_m = blocking_m = 0.0
+    for face in faces:
+        n = math.ceil(face["length_m"] / (spacing_mm / 1000)) + 1
+        joists += n
+        joist_m += n * face["area_m2"] / face["length_m"]  # sloped run
+        blocking += 2
+        blocking_m += 2 * face["length_m"]
     return [
-        ("joists", joists, joists * short * roof["slope_factor"], f["joist_depth"]),
-        ("blocking at bearing walls", 2, 2 * long, f["joist_depth"]),
+        ("joists", joists, joist_m, depth),
+        ("blocking at bearing walls", blocking, blocking_m, depth),
     ]
+
+
+def truss_framing(faces, spacing_mm, tags):
+    """Fink trusses, one half-truss per roof face.
+
+    Each face is half of a gable truss: top chord along the slope, bottom
+    chord across the run, and two webs (from the bottom chord third point
+    to the top chord midpoint and to the peak). A roof type with a single
+    face is a mono-pitch truss and also gets a vertical at the high end.
+    """
+    count = 0
+    chords = webs = 0.0
+    for face in faces:
+        run, rise = face["run_m"], face["rise_m"]
+        n = math.ceil(face["length_m"] / (spacing_mm / 1000)) + 1
+        count += n
+        chords += n * (face["area_m2"] / face["length_m"] + run)
+        web = math.hypot(run / 6, rise / 2) + math.hypot(run / 3, rise)
+        if sum(t == face["tag"] for t in tags) == 1:
+            web += rise
+        webs += n * web
+    return [
+        ("truss chords", count, chords, TRUSS_MEMBER_MM),
+        ("truss webs", count, webs, TRUSS_MEMBER_MM),
+    ]
+
+
+def ijoist_m3_per_m(depth_mm):
+    return (IJOIST_FLANGE_MM2 + IJOIST_WEB_MM * (depth_mm - 126)) / 1e6
 
 
 def pieces_m3(pieces):
     return sum(length * 0.038 * depth / 1000 for _, _, length, depth in pieces)
 
 
-def assembly_lines(tag, assembly, area_m2, framing_m3, framing_depth_mm):
-    """One line per layer: material, volume and carbon."""
+def spacing_in(text, default):
+    match = re.search(r"@\s*(\d+)\s*MM", text)
+    return (
+        (int(match.group(1)), "")
+        if match
+        else (default, f"spacing not on drawings, {default} used")
+    )
+
+
+def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
+    """One line per layer: material, quantity and its unit.
+
+    frame: {"m3": solid framing volume, "depth": framing depth mm,
+    "joist_spacing": I-joist spacing mm}. ceiling_m2: plan area used for
+    the layers under a roof truss (they sit on the flat ceiling).
+    """
     lines = []
+    below_truss = False
     for layer in assembly["layers"]:
         text = layer["material"].upper()
         material, part = classify(text)
+        area = ceiling_m2 if below_truss and ceiling_m2 else area_m2
+        if "ROOF TRUSS" in text:
+            below_truss = True
         if material == "concrete":
             continue
+        note = next((n for k, n in LAYER_NOTES.items() if k in text), "")
         thickness = layer["thickness_mm"]
-        if part == "framing":
-            thickness = thickness or framing_depth_mm
+        if part in ("framing", "joists"):
+            thickness = thickness or frame["depth"]
         if material is None or not thickness:
             lines.append(
                 {"assembly": tag, "layer": layer["material"], "material": None}
             )
             continue
-        layer_m3 = area_m2 * thickness / 1000
-        note = ""
+        layer_m3 = area * thickness / 1000
+        unit, qty = "m3", None
         if part == "framing":
-            volume = framing_m3
+            volume = frame["m3"]
+        elif part == "joists":
+            spacing = frame["joist_spacing"]
+            unit, qty = "m", area / (spacing / 1000)
+            volume = qty * ijoist_m3_per_m(thickness)
+        elif part in ("zgirt", "channel"):
+            per_m = ZGIRT_KG_M if part == "zgirt" else CHANNEL_KG_M
+            spacing, note = spacing_in(text, CHANNEL_SPACING_MM)
+            unit, qty = "kg", area / (spacing / 1000) * per_m
+            volume = qty / 7850
+            note = f"{per_m} kg/m NOT ON DRAWINGS" + (f"; {note}" if note else "")
         elif part == "strapping":
-            spacing = re.search(r"@\s*(\d+)\s*MM", text)
-            if not spacing:
-                note = f"spacing not on drawings, {DEFAULTS['spacing_mm']} used"
-            volume = (
-                layer_m3
-                * 38
-                / (int(spacing.group(1)) if spacing else DEFAULTS["spacing_mm"])
-            )
+            spacing, extra = spacing_in(text, DEFAULTS["spacing_mm"])
+            note = "; ".join(n for n in (note, extra) if n)
+            volume = layer_m3 * 38 / spacing
         elif part == "cavity" or "CAVITY" in text:
-            volume = layer_m3 - framing_m3  # insulation fills what framing doesn't
+            # Insulation fills what the framing beside it doesn't.
+            share = min(1.0, thickness / frame["depth"]) if frame["depth"] else 1.0
+            volume = layer_m3 - frame.get("cavity_m3", frame["m3"]) * share
         else:
             volume = layer_m3
         lines.append(
@@ -214,10 +354,24 @@ def assembly_lines(tag, assembly, area_m2, framing_m3, framing_depth_mm):
                 "thickness_mm": thickness,
                 "solid": volume / layer_m3,
                 "volume_m3": volume,
+                "unit": unit,
+                "qty": volume if qty is None else qty,
                 "note": note,
             }
         )
     return lines
+
+
+def floor_type(doc, pdf_path, assemblies):
+    """Upper floor assembly: the F tag (not F1) used most on the sections."""
+    words = [
+        w[4]
+        for sheet in index_sheets(pdf_path)
+        if sheet["sheet_no"].startswith("A") and sheet["title"] == "SECTIONS"
+        for w in doc[sheet["page"] - 1].get_text("words")
+    ]
+    tags = [t for t in assemblies if re.fullmatch(r"F\d+", t) and t != "F1"]
+    return max(tags, key=words.count) if tags else None
 
 
 def envelope_takeoff(pdf_path):
@@ -230,32 +384,76 @@ def envelope_takeoff(pdf_path):
 
     notes = []
     f = framing_rules(doc, pdf_path, notes)
+    joist_spacing = f["tji"][1] if f["tji"] else DEFAULTS["spacing_mm"]
+    if not f["tji"]:
+        notes.append(f"NOT ON DRAWINGS: I-joist spacing, {joist_spacing} used")
     wall_pieces = wall_framing(walls, opening_takeoff(pdf_path)["lines"], f)
-    roof_pieces = roof_framing(roof, f)
-
     parts = [
         (
             walls["wall_type"],
             walls["net_area_m2"],
-            pieces_m3(wall_pieces),
-            f["stud_depth"],
-        ),
+            {"m3": pieces_m3(wall_pieces), "depth": f["stud_depth"]},
+            None,
+        )
+    ]
+    roof_pieces = []
+    tags = [x["tag"] for x in roof["faces"]]
+    for tag, area in sorted(roof["by_type"].items()):
+        faces = [x for x in roof["faces"] if x["tag"] == tag]
+        layers = " ".join(layer["material"] for layer in assemblies[tag]["layers"])
+        ceiling = None
+        if "I-JOIST" in layers:
+            pieces, depth = [], f["tji"][0] if f["tji"] else 302
+        elif "ROOF TRUSS" in layers or (not f["joists"] and f["truss_spacing"]):
+            spacing = f["truss_spacing"] or 600
+            pieces, depth = truss_framing(faces, spacing, tags), TRUSS_MEMBER_MM
+            if "ROOF TRUSS" in layers:
+                ceiling = sum(x["plan_area_m2"] for x in faces)
+        else:
+            depth, spacing = f["joists"] or (
+                LUMBER_DEPTH_MM[10],
+                DEFAULTS["spacing_mm"],
+            )
+            if not f["joists"]:
+                notes.append(
+                    f"NOT ON DRAWINGS: {tag} roof joists, 38x{depth} @ {spacing} used"
+                )
+            pieces = roof_framing(faces, depth, spacing)
+        roof_pieces += [(f"{tag} {name}", *rest) for name, *rest in pieces]
+        frame = {
+            "m3": pieces_m3(pieces),
+            "depth": depth,
+            "joist_spacing": joist_spacing,
+        }
+        if depth == TRUSS_MEMBER_MM:
+            # Only one chord sits in the insulation: the bottom chord under an
+            # attic, the top chord in a vaulted (scissor) truss.
+            frame["cavity_m3"] = pieces_m3(pieces[:1]) / 2
+        parts.append((tag, area, frame, ceiling))
+
+    floor = floor_type(doc, pdf_path, assemblies)
+    upper = sum(s["floor_area_m2"] for s in walls["storeys"][1:])
+    if upper and floor:
+        depth = f["tji"][0] if f["tji"] else 302
+        frame = {"m3": 0.0, "depth": depth, "joist_spacing": joist_spacing}
+        frame["m3"] = upper / (joist_spacing / 1000) * ijoist_m3_per_m(depth)
+        parts.append((floor, upper, frame, None))
+    parts += [
+        ("F1", slab["plan_area_m2"], {"m3": 0.0, "depth": None}, None),
         (
-            roof["roof_type"],
-            roof["roof_area_m2"],
-            pieces_m3(roof_pieces),
-            f["joist_depth"],
+            "N1",
+            walls["perimeter_m"] * beam["depth_m"],
+            {"m3": 0.0, "depth": None},
+            None,
         ),
-        ("F1", slab["plan_area_m2"], 0.0, None),
-        ("N1", walls["perimeter_m"] * beam["depth_m"], 0.0, None),
     ]
     factors = load_factors()
     lines = []
-    for tag, area, framing_m3, depth in parts:
-        lines += assembly_lines(tag, assemblies[tag], area, framing_m3, depth)
+    for tag, area, frame, ceiling in parts:
+        lines += assembly_lines(tag, assemblies[tag], area, frame, ceiling)
     for line in lines:
         if line["material"]:
-            line["kgco2e"] = line["volume_m3"] * kg_per_m3(factors[line["material"]])
+            line["kgco2e"] = line_carbon(line, factors[line["material"]])
     doc.close()
     return {
         "lines": lines,
@@ -287,7 +485,9 @@ if __name__ == "__main__":
                 f"{where + ' ' + name:<32}{n:>6}{length:>9.1f}{'38x' + str(depth):>9}{m3:>7.2f}"
             )
     print()
-    print(f"{'asm':<5}{'layer':<44}{'mm':>5}{'solid':>7}{'m3':>8}{'kgCO2e':>9}")
+    print(
+        f"{'asm':<5}{'layer':<44}{'mm':>5}{'solid':>7}{'qty':>9} {'unit':<5}{'kgCO2e':>8}"
+    )
     skipped = []
     for line in r["lines"]:
         if not line["material"]:
@@ -295,33 +495,37 @@ if __name__ == "__main__":
             continue
         print(
             f"{line['assembly']:<5}{line['layer'][:43]:<44}{line['thickness_mm']:>5.0f}"
-            f"{line['solid']:>7.0%}{line['volume_m3']:>8.2f}{line['kgco2e']:>9.0f}"
+            f"{line['solid']:>7.0%}{line['qty']:>9.2f} {line['unit']:<5}{line['kgco2e']:>8.0f}"
             + (f"  * {line['note']}" if line["note"] else "")
         )
     print()
     totals = {}
     for line in r["lines"]:
         if line["material"]:
-            m3, kg = totals.get(line["material"], (0.0, 0.0))
-            totals[line["material"]] = (m3 + line["volume_m3"], kg + line["kgco2e"])
-    print(f"{'material':<22}{'m3':>8}{'kgCO2e':>9}   source")
-    for material, (m3, kg) in sorted(totals.items(), key=lambda t: -t[1][1]):
+            qty, kg, _ = totals.get(line["material"], (0.0, 0.0, ""))
+            totals[line["material"]] = (
+                qty + line["qty"],
+                kg + line["kgco2e"],
+                line["unit"],
+            )
+    print(f"{'material':<28}{'qty':>9} {'unit':<5}{'kgCO2e':>8}   source")
+    for material, (qty, kg, unit) in sorted(totals.items(), key=lambda t: -t[1][1]):
         f = r["factors"][material]
         print(
-            f"{material:<22}{m3:>8.2f}{kg:>9.0f}   {f['source']}, {f['epd_id']}, "
+            f"{material:<28}{qty:>9.2f} {unit:<5}{kg:>8.0f}   {f['source']}, {f['epd_id']}, "
             f"valid to {f['valid_until']}"
         )
-    envelope_kg = sum(kg for _, kg in totals.values())
-    print(f"{'Envelope total':<30}{envelope_kg:>9.0f}")
-    print(f"{'Concrete (Phase 1)':<30}{r['concrete_kg']:>9.0f}")
+    envelope_kg = sum(kg for _, kg, _ in totals.values())
+    print(f"{'Wood, insulation, boards, steel':<34}{envelope_kg:>9.0f}")
+    print(f"{'Concrete (Phase 1)':<34}{r['concrete_kg']:>9.0f}")
     steel = r["steel"]
-    print(f"{'Rebar':<30}{steel['rebar']:>9.0f}")
+    print(f"{'Rebar':<34}{steel['rebar']:>9.0f}")
     print(
-        f"{'Screw piles (length assumed)':<30}{steel['steel_pipe'] + steel['steel_plate']:>9.0f}"
+        f"{'Screw piles (length assumed)':<34}{steel['steel_pipe'] + steel['steel_plate']:>9.0f}"
     )
     total = envelope_kg + r["concrete_kg"] + sum(steel.values())
-    print(f"{'Total so far, A1-A3':<30}{total:>9.0f} kgCO2e")
+    print(f"{'Total so far, A1-A3':<34}{total:>9.0f} kgCO2e")
     print()
-    print("Not counted yet (no factor, or no thickness on A003):")
+    print("Not counted (placeholders, membranes, or no thickness on A003):")
     for item in skipped:
         print(f"  {item}")

@@ -12,12 +12,12 @@ import sys
 from pathlib import Path
 
 import pymupdf
-from shapely.geometry import Polygon
 
 from embodied_carbon.concrete import (
     PT_TO_MM,
     concrete_outline,
     find_foundation_plan,
+    slab_outline,
     view_scale,
 )
 from embodied_carbon.intake import find_sheet
@@ -87,8 +87,9 @@ def rebar_takeoff(doc, pdf_path, notes):
     mm_per_pt = PT_TO_MM * view_scale(page, "FOUNDATION PLAN")
     to_m = mm_per_pt / 1000
     beam = concrete_outline(page)
-    slab = Polygon(beam.interiors[0])
-    corners = len(slab.simplify(100 / mm_per_pt).exterior.coords) - 1
+    slab = slab_outline(beam)
+    bays = list(getattr(slab, "geoms", [slab]))
+    corners = sum(len(b.simplify(100 / mm_per_pt).exterior.coords) - 1 for b in bays)
 
     width, depth = need(
         r"(\d+)\s*x\s*(\d+)\s*DP\.? CONC\.? GRADE BEAM", s201, "grade beam"
@@ -171,7 +172,7 @@ def rebar_takeoff(doc, pdf_path, notes):
     size, spacing, dowel = need(
         r"(\d+)M @ (\d+)mm O/C\. TOP x (\d+)mm LG", s401, "slab dowels"
     )
-    perimeter = slab.exterior.length * to_m
+    perimeter = sum(b.exterior.length for b in bays) * to_m
     add(
         "slab-to-beam dowels",
         size,
