@@ -58,12 +58,30 @@ def exterior_door_types(page):
     return types
 
 
+def legends(page):
+    """What the schedule sheet says about each type and the glazing:
+    ({"WINDOW TYPE A": "FIXED", ...}, {"DOOR TYPE A": "EXTERIOR ..."}, "TRIPLE")."""
+    text = " ".join(page.get_text().split())
+    windows = {
+        f"WINDOW TYPE {t}": style
+        for t, style in re.findall(r"WINDOW TYPE ([A-Z]) ([A-Z-]+)", text)
+    }
+    doors = {}  # first mention is the legend; later ones are schedule rows
+    for t, desc in re.findall(
+        r"DOOR TYPE ([A-Z]) ([A-Z][A-Z ,/-]*?)(?= DOOR | WINDOW |$)", text
+    ):
+        doors.setdefault(f"DOOR TYPE {t}", desc.strip())
+    glazing = re.search(r"GLAZING SHOWN AS (\w+)", text)
+    return windows, doors, glazing.group(1) if glazing else None
+
+
 def opening_takeoff(pdf_path):
     doc = pymupdf.open(pdf_path)
     schedule_index, _ = find_sheet(pdf_path, "OPENINGS SCHEDULE")
     schedule_page = doc[schedule_index]
     schedule = read_schedules(schedule_page)
     exterior = exterior_door_types(schedule_page)
+    windows, doors, glazing = legends(schedule_page)
 
     lines = []
     plans = floor_plans(pdf_path)
@@ -82,6 +100,7 @@ def opening_takeoff(pdf_path):
                     "storey": storey,
                     "floor": view.split()[0],
                     "tag": tag,
+                    "type": item["type"],
                     "kind": "window" if is_window else "exterior door",
                     "width_mm": item["width_mm"],
                     "height_mm": item["height_mm"],
@@ -91,7 +110,13 @@ def opening_takeoff(pdf_path):
             )
     doc.close()
     sheets = ", ".join(f"page {i + 1} ({view})" for i, _, view in plans)
-    return {"plan": sheets, "lines": lines}
+    return {
+        "plan": sheets,
+        "lines": lines,
+        "window_styles": windows,
+        "door_types": doors,
+        "glazing": glazing,
+    }
 
 
 if __name__ == "__main__":

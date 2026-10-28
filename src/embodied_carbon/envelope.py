@@ -20,6 +20,7 @@ from embodied_carbon.assemblies import parse_assemblies
 from embodied_carbon.concrete import concrete_takeoff
 from embodied_carbon.intake import find_sheet, index_sheets
 from embodied_carbon.openings import opening_takeoff
+from embodied_carbon.partitions import partition_takeoff
 from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.steel import steel_takeoff
 from embodied_carbon.walls import wall_takeoff
@@ -102,8 +103,10 @@ def kg_per_m3(factor):
 
 def line_carbon(line, factor):
     """kgCO2e for one line, in the factor's own declared unit."""
-    if line["unit"] == "kg":
+    if line["unit"] == "kg" and factor.get("gwp_kgco2e_per_tonne"):
         return line["qty"] / 1000 * float(factor["gwp_kgco2e_per_tonne"])
+    if line["unit"] == "kg":
+        return line["qty"] * float(factor["gwp_kgco2e"])
     if line["unit"] in ("m", "m2"):
         return line["qty"] * float(factor["gwp_kgco2e"])
     return line["qty"] * kg_per_m3(factor)
@@ -374,6 +377,62 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
     return lines
 
 
+WINDOW_FACTORS = {
+    "FIXED": "pvc_window_fixed",
+    "CASEMENT": "pvc_window_casement",
+    "AWNING": "pvc_window_awning",
+    "SLIDING": "pvc_window_sliding",
+}
+GLASS_KG_M2 = 7.5  # one 3 mm pane, for the third pane of triple glazing
+
+
+def opening_lines(openings):
+    """Windows and exterior doors from the A004 schedule and legends."""
+    lines = []
+    for o in openings["lines"]:
+        if o["kind"] == "window":
+            style = openings["window_styles"].get(o["type"], "")
+            material = WINDOW_FACTORS.get(style)
+            glazed = True
+        else:
+            desc = openings["door_types"].get(o["type"], "")
+            style = "SLIDING" if "SLIDING" in desc else desc
+            material = WINDOW_FACTORS["SLIDING"] if "SLIDING" in desc else "steel_door"
+            glazed = "SLIDING" in desc
+        name = f"{o['tag']} {o['type']} {style}".strip()
+        base = {"assembly": "OPEN", "thickness_mm": 0, "solid": 1.0, "volume_m3": 0.0}
+        if material is None:
+            lines.append({"assembly": "OPEN", "layer": name, "material": None})
+            continue
+        note = (
+            "frame not on drawings: PVC assumed"
+            if glazed
+            else "insulated steel door assumed"
+        )
+        lines.append(
+            base
+            | {
+                "layer": f"{name} x{o['count']}",
+                "material": material,
+                "unit": "m2",
+                "qty": o["area_m2"],
+                "note": note,
+            }
+        )
+        if glazed and openings["glazing"] == "TRIPLE":
+            lines.append(
+                base
+                | {
+                    "layer": f"{o['tag']} third pane (A004: ALL GLAZING SHOWN AS TRIPLE)",
+                    "material": "flat_glass",
+                    "unit": "kg",
+                    "qty": o["area_m2"] * GLASS_KG_M2,
+                    "note": "3 mm pane over whole window area",
+                }
+            )
+    return lines
+
+
 def floor_type(doc, pdf_path, assemblies):
     """Upper floor assembly: the F tag (not F1) used most on the sections."""
     words = [
@@ -386,12 +445,99 @@ def floor_type(doc, pdf_path, assemblies):
     return max(tags, key=words.count) if tags else None
 
 
+CATEGORIES = [  # (assembly tag prefix, category), first match wins
+    ("OPEN", "Windows and doors"),
+    ("W", "Exterior walls"),
+    ("P", "Interior walls"),
+    ("R", "Roof"),
+    ("F1", "Slab insulation and base"),
+    ("N", "Foundation insulation"),
+    ("F", "Upper floors"),
+]
+ASSUMED = ("NOT ON DRAWINGS", "assumed", "picked", "not named", "PLACEHOLDER", "used")
+
+
+def boq_rows(lines, factors, concrete, steel):
+    """Bill of quantities: one row per material line, with carbon, the
+    factor's source, and whether the quantity is measured or assumed."""
+
+    def source(f):
+        return f"{f['source']}, {f['epd_id']}, valid to {f['valid_until']}"
+
+    rows = []
+    for line in lines:
+        if not line["material"]:
+            continue
+        category = next(c for p, c in CATEGORIES if line["assembly"].startswith(p))
+        note = line.get("note", "")
+        rows.append(
+            {
+                "category": category,
+                "assembly": line["assembly"],
+                "item": line["layer"],
+                "qty": line["qty"],
+                "unit": line["unit"],
+                "material": line["material"],
+                "kgco2e": line["kgco2e"],
+                "status": "assumed" if any(a in note for a in ASSUMED) else "measured",
+                "note": note,
+                "factor": source(factors[line["material"]]),
+            }
+        )
+    for c in concrete["lines"]:
+        mix = c["factor"]
+        rows.append(
+            {
+                "category": "Concrete",
+                "assembly": "S201",
+                "item": c["element"],
+                "qty": c["volume_m3"],
+                "unit": "m3",
+                "material": "concrete",
+                "kgco2e": c["kgco2e"],
+                "status": "measured",
+                "note": f"{c['plan_area_m2']:.1f} m2 x {c['depth_m'] * 1000:.0f} mm",
+                "factor": f"{mix['source']}, {mix['epd_id']}, valid to {mix['valid_until']}",
+            }
+        )
+    for material, kg in steel["totals"].items():
+        is_rebar = material == "rebar"
+        rows.append(
+            {
+                "category": "Rebar" if is_rebar else "Screw piles",
+                "assembly": "S201/S401",
+                "item": "reinforcing bars"
+                if is_rebar
+                else f"pile {material.replace('_', ' ')}",
+                "qty": kg,
+                "unit": "kg",
+                "material": material,
+                "kgco2e": steel["carbon"][material],
+                "status": "measured" if is_rebar else "assumed",
+                "note": "" if is_rebar else "pile length and helix NOT ON DRAWINGS",
+                "factor": source(steel["factors"][material]),
+            }
+        )
+    return rows
+
+
+def write_boq(rows, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(
+                row | {"qty": round(row["qty"], 3), "kgco2e": round(row["kgco2e"], 1)}
+            )
+
+
 def envelope_takeoff(pdf_path):
     doc = pymupdf.open(pdf_path)
     assemblies = parse_assemblies(pdf_path)
     walls = wall_takeoff(pdf_path)
     roof = roof_takeoff(pdf_path)
-    beam, slab = concrete_takeoff(pdf_path)["lines"]
+    beam, slab = concrete_takeoff(pdf_path)["lines"]  # cached below for the BoQ
     concrete_kg = beam["kgco2e"] + slab["kgco2e"]
 
     notes = []
@@ -399,7 +545,8 @@ def envelope_takeoff(pdf_path):
     joist_spacing = f["tji"][1] if f["tji"] else DEFAULTS["spacing_mm"]
     if not f["tji"]:
         notes.append(f"NOT ON DRAWINGS: I-joist spacing, {joist_spacing} used")
-    wall_pieces = wall_framing(walls, opening_takeoff(pdf_path)["lines"], f)
+    openings = opening_takeoff(pdf_path)
+    wall_pieces = wall_framing(walls, openings["lines"], f)
     parts = [
         (
             walls["wall_type"],
@@ -443,6 +590,37 @@ def envelope_takeoff(pdf_path):
             frame["cavity_m3"] = pieces_m3(pieces[:1]) / 2
         parts.append((tag, area, frame, ceiling))
 
+    partitions = partition_takeoff(pdf_path, walls)
+    for tag, area in sorted(partitions["areas_m2"].items()):
+        assembly = assemblies[tag]
+        framing = next(
+            layer
+            for layer in assembly["layers"]
+            if "FRAMING" in layer["material"].upper()
+        )
+        match = re.search(r"@\s*(\d{3})\s*MM", framing["material"].upper())
+        spacing = int(match.group(1)) if match else f["stud_spacing"]
+        if not match:
+            notes.append(
+                f"{tag} stud spacing unreadable on A003: {spacing} mm (S101) used"
+            )
+        # Non-load-bearing walls get a single top plate.
+        title = assembly["title"].upper()
+        plates = 2 if "NON-LOAD" in title or "PARTITION" in title else f["plates"]
+        depth = int(framing["thickness_mm"] or f["stud_depth"])
+        length = partitions["lengths_m"][tag]
+        pieces = [
+            (
+                f"{tag} studs",
+                math.ceil(area / (spacing / 1000)),
+                area / (spacing / 1000),
+                depth,
+            ),
+            (f"{tag} plates", plates, plates * length, depth),
+        ]
+        wall_pieces += pieces
+        parts.append((tag, area, {"m3": pieces_m3(pieces), "depth": depth}, None))
+
     floor = floor_type(doc, pdf_path, assemblies)
     upper = sum(s["floor_area_m2"] for s in walls["storeys"][1:])
     if upper and floor:
@@ -463,18 +641,27 @@ def envelope_takeoff(pdf_path):
     lines = []
     for tag, area, frame, ceiling in parts:
         lines += assembly_lines(tag, assemblies[tag], area, frame, ceiling)
+    lines += opening_lines(openings)
     for line in lines:
         if line["material"]:
             line["kgco2e"] = line_carbon(line, factors[line["material"]])
     doc.close()
+    concrete = concrete_takeoff(pdf_path)
+    steel = steel_takeoff(pdf_path)
+    rows = boq_rows(lines, factors, concrete, steel)
+    floor_area = sum(s["floor_area_m2"] for s in walls["storeys"])
     return {
+        "boq": rows,
+        "total_kg": sum(row["kgco2e"] for row in rows),
+        "floor_area_m2": floor_area,
         "lines": lines,
         "factors": factors,
         "areas": {tag: area for tag, area, _, _ in parts},
+        "partitions": partitions,
         "pieces": {"wall": wall_pieces, "roof": roof_pieces},
         "notes": notes,
         "concrete_kg": concrete_kg,
-        "steel": steel_takeoff(pdf_path)["carbon"],
+        "steel": steel["carbon"],
     }
 
 
@@ -535,7 +722,7 @@ if __name__ == "__main__":
     print(
         f"{'Screw piles (length assumed)':<34}{steel['steel_pipe'] + steel['steel_plate']:>9.0f}"
     )
-    total = envelope_kg + r["concrete_kg"] + sum(steel.values())
+    total = r["total_kg"]
     print(f"{'Total so far, A1-A3':<34}{total:>9.0f} kgCO2e")
     picked = sum(kg for m, (_, kg, _) in totals.items() if m in PICKED)
     print(f"  of which {picked:.0f} is cladding + roofing (placeholders on drawings)")
@@ -543,3 +730,22 @@ if __name__ == "__main__":
     print("Not counted (thin films, or product/size not on the drawings):")
     for item in skipped:
         print(f"  {item}")
+    print()
+    by_cat = {}
+    for row in r["boq"]:
+        by_cat[row["category"]] = by_cat.get(row["category"], 0.0) + row["kgco2e"]
+    assumed = sum(row["kgco2e"] for row in r["boq"] if row["status"] == "assumed")
+    print(f"{'By category':<30}{'kgCO2e':>9}{'share':>8}")
+    for cat, kg in sorted(by_cat.items(), key=lambda kv: -kv[1]):
+        print(f"  {cat:<28}{kg:>9.0f}{kg / total:>8.0%}")
+    print(f"  {'Total A1-A3':<28}{total:>9.0f}")
+    print(
+        f"Floor area {r['floor_area_m2']:.0f} m2 (all storeys, outside face of walls): "
+        f"{total / r['floor_area_m2']:.0f} kgCO2e/m2"
+    )
+    print(
+        f"Measured {1 - assumed / total:.0%} of the carbon; assumed {assumed / total:.0%}"
+    )
+    out = Path("data/out") / f"{Path(sys.argv[1]).stem}_boq.csv"
+    write_boq(r["boq"], out)
+    print(f"Bill of quantities: {out}")

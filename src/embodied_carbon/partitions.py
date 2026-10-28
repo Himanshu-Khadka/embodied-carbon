@@ -1,0 +1,214 @@
+"""Interior walls (partitions and demising walls).
+
+On each floor plan, every cut wall is drawn as two heavy black lines (the
+same stroke as the exterior walls). Inside the exterior outline:
+
+- wall length = total length of those lines / 2 (one line per face);
+- wall type = the A003 P-type whose total thickness is closest to the gap
+  between the two faces (P1 2x4 = 121 mm, P3 demising = 235 mm, ...).
+
+Height comes from the storey heights found by walls.py; interior door
+openings (from the door schedule) are taken off the area.
+"""
+
+import re
+import sys
+from collections import Counter, defaultdict
+
+import pymupdf
+from shapely.geometry import LineString
+
+from embodied_carbon.assemblies import parse_assemblies
+from embodied_carbon.concrete import PT_TO_MM, view_scale
+from embodied_carbon.intake import find_sheet, floor_plans
+from embodied_carbon.openings import exterior_door_types, read_schedules
+from embodied_carbon.walls import WALL_STROKE, exterior_outline, wall_takeoff
+
+INSET_MM = 150  # keep clear of the exterior walls' inner face
+MIN_PIECE_MM = 50  # shorter bits are hatching or line joins
+MAX_GAP_MM = 420  # widest wall we look for (2x6 double-stud demising wall)
+
+
+def wall_thickness(assembly):
+    """Total thickness of a wall type; in-fill insulation shares the stud depth."""
+    return sum(
+        layer["thickness_mm"] or 0
+        for layer in assembly["layers"]
+        if "IN-FILL" not in layer["material"].upper()
+    )
+
+
+def face_lines(page, inside, mm_per_pt):
+    """Heavy black axis-aligned lines inside the building, clipped to it.
+
+    Returns {True: [(y, x0, x1)] horizontal, False: [(x, y0, y1)] vertical}.
+    """
+    lines = {True: [], False: []}
+    for drawing in page.get_drawings():
+        color = drawing.get("color")
+        if (
+            abs((drawing.get("width") or 0) - WALL_STROKE) > 0.01
+            or not color
+            or max(color) > 0.05
+        ):
+            continue
+        for item in drawing["items"]:
+            if item[0] != "l":
+                continue
+            a, b = item[1], item[2]
+            clipped = LineString([(a.x, a.y), (b.x, b.y)]).intersection(inside)
+            for part in getattr(clipped, "geoms", [clipped]):
+                if part.is_empty or part.geom_type != "LineString":
+                    continue
+                (x0, y0), (x1, y1) = part.coords[0], part.coords[-1]
+                if abs(y0 - y1) < 0.5 and abs(x1 - x0) * mm_per_pt > MIN_PIECE_MM:
+                    lines[True].append((y0, min(x0, x1), max(x0, x1)))
+                elif abs(x0 - x1) < 0.5 and abs(y1 - y0) * mm_per_pt > MIN_PIECE_MM:
+                    lines[False].append((x0, min(y0, y1), max(y0, y1)))
+    return lines
+
+
+def face_gaps(lines, mm_per_pt):
+    """{gap mm: metres of wall} from each face line and its nearest
+    parallel partner on one side."""
+    gaps = defaultdict(float)
+    for parallel in lines.values():
+        for c, a0, a1 in parallel:
+            best = None
+            for c2, b0, b1 in parallel:
+                gap = (c2 - c) * mm_per_pt
+                overlap = (min(a1, b1) - max(a0, b0)) * mm_per_pt
+                if (
+                    60 < gap < MAX_GAP_MM
+                    and overlap > MIN_PIECE_MM
+                    and (best is None or gap < best[0])
+                ):
+                    best = (gap, overlap)
+            if best:
+                gaps[best[0]] += best[1] / 1000
+    return gaps
+
+
+def pick_type(gap, types, tag_counts):
+    """Closest P-type by thickness; near-ties go to the type tagged most."""
+    ranked = sorted(types, key=lambda t: abs(types[t] - gap))
+    best = ranked[0]
+    for other in ranked[1:]:
+        near = abs(abs(types[other] - gap) - abs(types[best] - gap)) <= 10
+        if near and tag_counts[other] > tag_counts[best]:
+            best = other
+    return best
+
+
+def partition_takeoff(pdf_path, walls=None):
+    doc = pymupdf.open(pdf_path)
+    assemblies = parse_assemblies(pdf_path)
+    walls = walls or wall_takeoff(pdf_path)
+    plans = floor_plans(pdf_path)
+
+    tag_counts = Counter(
+        w[4]
+        for index, _, _ in plans
+        for w in doc[index].get_text("words")
+        if re.fullmatch(r"P\d+a?", w[4])
+    )
+    # Only types actually tagged on the plans can be picked.
+    types = {t: wall_thickness(a) for t, a in assemblies.items() if t in tag_counts}
+
+    schedule_page = doc[find_sheet(pdf_path, "OPENINGS SCHEDULE")[0]]
+    schedule = read_schedules(schedule_page)
+    exterior = exterior_door_types(schedule_page)
+
+    heights = [s["height_m"] for s in walls["storeys"]]
+    storeys = []
+    for k, (index, title, view) in enumerate(plans):
+        page = doc[index]
+        mm_per_pt = PT_TO_MM * view_scale(page, view)
+        inside = exterior_outline(page, mm_per_pt).buffer(-INSET_MM / mm_per_pt)
+        lines = face_lines(page, inside, mm_per_pt)
+        total = sum(
+            (a1 - a0) * mm_per_pt / 1000
+            for side in lines.values()
+            for _, a0, a1 in side
+        )
+        gaps = face_gaps(lines, mm_per_pt)
+        paired = sum(gaps.values())
+        by_type = defaultdict(float)
+        for gap, metres in gaps.items():
+            by_type[pick_type(gap, types, tag_counts)] += metres
+        # Faces with no partner in range (wall ends, short stubs): give them
+        # to the types in the same proportion as the paired walls.
+        length = total / 2
+        share = {t: m / paired for t, m in by_type.items()} if paired else {}
+
+        height, source = heights[k], "storey height (walls.py)"
+        if height < 1.0:
+            height = max(heights)
+            source = (
+                "NOT ON DRAWINGS: storey sits in the roof, tallest storey height used"
+            )
+
+        doors = Counter(
+            w[4]
+            for w in page.get_text("words")
+            if w[4] in schedule and w[4].startswith("D")
+        )
+        door_m2 = sum(
+            n * schedule[tag]["width_mm"] * schedule[tag]["height_mm"] / 1e6
+            for tag, n in doors.items()
+            if schedule[tag]["type"] not in exterior
+        )
+        storeys.append(
+            {
+                "plan": f"page {index + 1} ({title})",
+                "floor": view.split()[0],
+                "length_m": length,
+                "lengths_m": {t: length * s for t, s in share.items()},
+                "paired_m": paired,
+                "height_m": height,
+                "height_source": source,
+                "door_m2": door_m2,
+            }
+        )
+    doc.close()
+
+    areas = defaultdict(float)
+    lengths = defaultdict(float)
+    for s in storeys:
+        gross = s["length_m"] * s["height_m"]
+        for t, m in s["lengths_m"].items():
+            lengths[t] += m
+            # Doors come off each type by its share of the length.
+            areas[t] += (m * s["height_m"]) - s["door_m2"] * m / s["length_m"]
+        s["gross_m2"] = gross
+    return {
+        "storeys": storeys,
+        "thickness_mm": types,
+        "lengths_m": dict(lengths),
+        "areas_m2": dict(areas),
+    }
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: python -m embodied_carbon.partitions <drawings.pdf>")
+
+    r = partition_takeoff(sys.argv[1])
+    print("Wall types tagged on the plans (A003 thickness):")
+    for t, mm in sorted(r["thickness_mm"].items()):
+        print(f"  {t:<5}{mm:>5.0f} mm")
+    print()
+    print(
+        f"{'floor':<8}{'length m':>9}{'paired m':>9}{'height':>8}{'doors m2':>9}  types"
+    )
+    for s in r["storeys"]:
+        types = ", ".join(f"{t} {m:.1f}" for t, m in sorted(s["lengths_m"].items()))
+        print(
+            f"{s['floor']:<8}{s['length_m']:>9.1f}{s['paired_m']:>9.1f}"
+            f"{s['height_m']:>8.2f}{s['door_m2']:>9.1f}  {types}"
+        )
+    print()
+    for t in sorted(r["areas_m2"]):
+        print(
+            f"{t:<5}{r['lengths_m'][t]:>7.1f} m  {r['areas_m2'][t]:>7.1f} m2 (net of doors)"
+        )
