@@ -39,6 +39,7 @@ RULES = [
     (("PLYWOOD",), "softwood_plywood", "full"),
     (("GYPSUM",), "gypsum_board_type_x", "full"),
     (("GLASS FIBRE BATT",), "fibreglass_batt", "cavity"),
+    (("IN-FILL - SEMI-RIGID MINERAL FIBRE",), "mineral_wool_batt", "cavity"),
     (("MINERAL FIBRE",), "mineral_wool_board", "full"),
     (("RIGID INSULATION",), "xps_insulation", "full"),
 ]
