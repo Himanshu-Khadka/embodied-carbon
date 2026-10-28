@@ -42,7 +42,10 @@ IJOIST_WEB_MM = 9.5  # OSB web
 
 # First match wins. (keywords, material, which part of the layer is solid)
 RULES = [
+    (("CLADDING PLACE HOLDER",), "fibre_cement_cladding", "surface"),
+    (("ROOFING PLACEHOLDER",), "steel_roofing", "surface"),
     (("PLACE HOLDER", "PLACEHOLDER"), None, None),
+    (("GRANULAR BASE",), "gravel_base", "full"),
     (("CONCRETE", "GRADE BEAM"), "concrete", None),  # counted in concrete.py
     (("METAL Z-GIRT",), "cold_formed_steel", "zgirt"),
     (("RESILIENT FURRING CHANNEL",), "cold_formed_steel", "channel"),
@@ -69,6 +72,9 @@ RULES = [
     (("RIGID INSULATION",), "xps_insulation", "full"),
 ]
 
+# A003 leaves these as placeholders; we pick a product so the total is whole.
+PICKED = ("fibre_cement_cladding", "steel_roofing")
+
 # Layers whose product type A003 leaves open: what we count, said out loud.
 LAYER_NOTES = {
     "METAL STUD": "A003 says metal studs; S101 says 38x140 wood studs: wood counted",
@@ -76,6 +82,9 @@ LAYER_NOTES = {
     "IN-FILL INSULATION": "in-fill type not named: stone wool batt used",
     "NON-COMBUSTIBLE EXTERIOR SHEATHING": "product not named: glass-mat gypsum used",
     "ROOF TRUSS": "truss designed by supplier: Fink truss, 38x89 members (NOT ON DRAWINGS)",
+    "CLADDING PLACE HOLDER": "PLACEHOLDER on drawings: fibre cement picked",
+    "ROOFING PLACEHOLDER": "PLACEHOLDER on drawings: steel roof (as CMHC 3D model)",
+    "GRANULAR BASE": "density 2.0 t/m3 NOT ON DRAWINGS",
 }
 
 
@@ -95,7 +104,7 @@ def line_carbon(line, factor):
     """kgCO2e for one line, in the factor's own declared unit."""
     if line["unit"] == "kg":
         return line["qty"] / 1000 * float(factor["gwp_kgco2e_per_tonne"])
-    if line["unit"] == "m":
+    if line["unit"] in ("m", "m2"):
         return line["qty"] * float(factor["gwp_kgco2e"])
     return line["qty"] * kg_per_m3(factor)
 
@@ -330,6 +339,9 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
             spacing = frame["joist_spacing"]
             unit, qty = "m", area / (spacing / 1000)
             volume = qty * ijoist_m3_per_m(thickness)
+        elif part == "surface":
+            unit, qty = "m2", area
+            volume = layer_m3
         elif part in ("zgirt", "channel"):
             per_m = ZGIRT_KG_M if part == "zgirt" else CHANNEL_KG_M
             spacing, note = spacing_in(text, CHANNEL_SPACING_MM)
@@ -525,7 +537,9 @@ if __name__ == "__main__":
     )
     total = envelope_kg + r["concrete_kg"] + sum(steel.values())
     print(f"{'Total so far, A1-A3':<34}{total:>9.0f} kgCO2e")
+    picked = sum(kg for m, (_, kg, _) in totals.items() if m in PICKED)
+    print(f"  of which {picked:.0f} is cladding + roofing (placeholders on drawings)")
     print()
-    print("Not counted (placeholders, membranes, or no thickness on A003):")
+    print("Not counted (thin films, or product/size not on the drawings):")
     for item in skipped:
         print(f"  {item}")
