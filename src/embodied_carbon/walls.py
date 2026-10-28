@@ -1,8 +1,10 @@
 """Exterior wall takeoff (Phase 2, steps 2 and 4).
 
-Gross exterior wall area = outside perimeter (measured on the floor plan)
-x average wall height (elevations + roof slope). Net area = gross minus
-windows and exterior doors.
+For each storey: outside perimeter (measured on that floor plan) x storey
+height (from the level markers on the elevations and sections). On top of
+that, the wall above the eaves (gable ends, or the high side of a
+mono-pitch roof) from the roof faces on the roof plan. Net area = gross minus windows and
+exterior doors on all floors.
 """
 
 import re
@@ -11,51 +13,118 @@ from collections import Counter
 from itertools import pairwise
 
 import pymupdf
-from shapely.geometry import LineString, Polygon
-from shapely.ops import polygonize, unary_union
+from shapely import STRtree
+from shapely.affinity import translate
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
 
 from embodied_carbon.concrete import PT_TO_MM, view_scale
-from embodied_carbon.intake import find_sheet
+from embodied_carbon.intake import find_sheet, floor_plans
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
 
-GAP_CLOSE_M = 1.0  # doors and windows leave gaps in the wall lines; close up to 2 m
+WALL_STROKE = 1.42  # cut walls are the heavy black lines on the plans
+BAND_MM = 130  # grows each wall line so the two faces of a wall merge
+GAP_CLOSE_M = 3.0  # bridges openings up to 6 m (garage doors) along a wall
+SCAN_MM = 50  # row/column spacing when tracing the outline
+
+FLOOR_LEVELS = ("GROUND FLOOR", "T/O F/F SECOND", "T/O F/F THIRD", "T/O F/F FOURTH")
+EAVE_LEVEL = ("U/S ROOF FRAMING",)
+TOP_LEVEL = ("TOP OF ROOF", "T/O ROOF", "T/0 ROOF")
 
 
-def wall_shapes(page, width):
-    """Closed shapes drawn with one stroke width (walls are closed outlines;
-    grid lines are loose dashes, so they never form a shape)."""
-    segments = []
+def wall_pieces(page, half_band):
+    """Every cut wall line on a plan, grown into a solid band."""
+    pieces = []
     for drawing in page.get_drawings():
-        if abs((drawing.get("width") or 0) - width) > 0.01:
+        color = drawing.get("color")
+        if (
+            abs((drawing.get("width") or 0) - WALL_STROKE) > 0.01
+            or not color
+            or max(color) > 0.05  # grey lines of the same weight are grid lines
+        ):
             continue
         for item in drawing["items"]:
             if item[0] == "l":
-                # Round to whole points so line ends that nearly touch meet.
-                a = (round(item[1].x), round(item[1].y))
-                b = (round(item[2].x), round(item[2].y))
-                if a != b:
-                    segments.append(LineString([a, b]))
-    return unary_union(list(polygonize(unary_union(segments))))
+                corners = [item[1], item[2]]
+            elif item[0] == "qu":
+                q = item[1]
+                corners = [q.ul, q.ur, q.lr, q.ll, q.ul]
+            elif item[0] == "re":
+                r = item[1]
+                corners = [r.tl, r.tr, r.br, r.bl, r.tl]
+            else:
+                continue
+            for a, b in pairwise(corners):
+                if (a.x, a.y) != (b.x, b.y):
+                    line = LineString([(a.x, a.y), (b.x, b.y)])
+                    pieces.append(line.buffer(half_band, cap_style=2, join_style=2))
+    return pieces
+
+
+def close_along_walls(pieces, reach):
+    """Join wall pieces across door and window gaps.
+
+    Each piece is stretched only along its own direction, so two pieces of
+    the same wall join up, but a recess in the outline (whose sides are
+    parallel walls side by side) is never filled in.
+    """
+    joined = []
+    for horizontal in (True, False):
+        dx, dy = (reach, 0) if horizontal else (0, reach)
+        grown = []
+        for p in pieces:
+            x0, y0, x1, y1 = p.bounds
+            if (x1 - x0 >= y1 - y0) == horizontal:
+                grown.append(box(x0 - dx, y0 - dy, x1 + dx, y1 + dy))
+        if grown:
+            g = unary_union(grown)
+            joined.append(translate(g, dx, dy).intersection(translate(g, -dx, -dy)))
+    return unary_union(joined + pieces)
+
+
+def ortho_hull(walls, step):
+    """Area enclosed by the walls: inside if walls lie both left and right
+    of a point AND both above and below it. Recesses open to one side
+    stay outside; gaps in a wall do not matter."""
+    parts = list(getattr(walls, "geoms", [walls]))
+    tree = STRtree(parts)
+    x0, y0, x1, y1 = walls.bounds
+
+    def extent(line):
+        hits = [parts[i].intersection(line) for i in tree.query(line)]
+        hits = [h for h in hits if not h.is_empty]
+        return unary_union(hits).bounds if hits else None
+
+    rows, cols = [], []
+    y = y0 + step / 2
+    while y < y1:
+        hit = extent(LineString([(x0 - 1, y), (x1 + 1, y)]))
+        if hit:
+            rows.append(box(hit[0], y - step * 0.51, hit[2], y + step * 0.51))
+        y += step
+    x = x0 + step / 2
+    while x < x1:
+        hit = extent(LineString([(x, y0 - 1), (x, y1 + 1)]))
+        if hit:
+            cols.append(box(x - step * 0.51, hit[1], x + step * 0.51, hit[3]))
+        x += step
+    return unary_union(rows).intersection(unary_union(cols))
 
 
 def exterior_outline(page, mm_per_pt):
     """Outside face of the exterior walls, as one polygon in PDF points."""
-    widths = Counter(
-        round(d["width"], 2) for d in page.get_drawings() if (d.get("width") or 0) >= 1
-    )
-    # Walls are the stroke width whose closed shapes cover the most area.
-    walls = max((wall_shapes(page, w) for w in widths), key=lambda g: g.area)
-
-    r = GAP_CLOSE_M * 1000 / mm_per_pt
-    closed = walls.buffer(r, join_style=2).buffer(-r, join_style=2)
-    parts = getattr(closed, "geoms", [closed])
-    return Polygon(max(parts, key=lambda g: g.area).exterior)
+    half = BAND_MM / mm_per_pt
+    walls = close_along_walls(wall_pieces(page, half), GAP_CLOSE_M * 1000 / mm_per_pt)
+    inside = ortho_hull(walls, SCAN_MM / mm_per_pt)
+    main = max(getattr(inside, "geoms", [inside]), key=lambda g: g.area)
+    outline = Polygon(main.exterior).buffer(-half, join_style=2)
+    return outline.simplify(100 / mm_per_pt)
 
 
 def wall_lengths(outline, mm_per_pt):
     """Length of each straight wall run in m (jogs under 100 mm merged)."""
-    coords = list(outline.simplify(100 / mm_per_pt).exterior.coords)
+    coords = list(outline.exterior.coords)
     return [LineString(pair).length * mm_per_pt / 1000 for pair in pairwise(coords)]
 
 
@@ -65,78 +134,123 @@ def main_wall_type(page):
     return Counter(tags).most_common(1)[0][0]
 
 
-def level_line_y(page, label, max_gap):
-    """y of the horizontal line drawn just below a level label."""
-    hits = page.search_for(label)
-    if not hits:
-        return None
-    rect = hits[0]
-    ys = [
-        item[1].y
-        for drawing in page.get_drawings()
-        for item in drawing["items"]
-        if item[0] == "l"
-        and abs(item[1].y - item[2].y) < 0.1
-        and min(item[1].x, item[2].x) <= rect.x1
-        and max(item[1].x, item[2].x) >= rect.x0
-        and rect.y0 < item[1].y < rect.y1 + max_gap
-    ]
-    return min(ys) if ys else None
+def levels(doc, pdf_path):
+    """{label: height m} from the level markers on elevations and sections.
 
-
-def mean_wall_height(doc, page_index, roof):
-    """Average wall height up to the underside of the roof framing, in m.
-
-    The elevations give the low wall (GROUND FLOOR to U/S ROOF FRAMING).
-    The roof rises by slope x run across the building, so on average the
-    walls are half that rise taller. For a mono-pitch roof, perimeter x
-    this height is the exact gross wall area.
+    Each marker prints its height (e.g. "3.000") just below its name.
     """
-    page = doc[page_index]
-    mm_per_pt = PT_TO_MM * view_scale(page, "BUILDING ELEVATION")
-    ground = level_line_y(page, "GROUND FLOOR", 15)
-    eave = level_line_y(page, "U/S ROOF FRAMING", 15)
-    if ground is None or eave is None:
-        raise ValueError("elevation needs GROUND FLOOR and U/S ROOF FRAMING levels")
-    low = (ground - eave) * mm_per_pt / 1000
+    found = {}
+    for title in ("ELEVATIONS", "SECTIONS"):
+        words = doc[find_sheet(pdf_path, title)[0]].get_text("words")
+        for w in words:
+            if re.fullmatch(r"-?\d+\.\d{3}", w[4]):
+                above = sorted(
+                    (
+                        x
+                        for x in words
+                        if 0 < w[1] - x[1] < 12 and abs(x[0] - w[0]) < 80
+                    ),
+                    key=lambda x: x[0],
+                )
+                found.setdefault(" ".join(x[4] for x in above), float(w[4]))
+    return found
 
-    # Assumes the roof slopes across the short side of the roof (true for
-    # ADU 01; check the slope arrow on the roof plan for other designs).
-    run = min(roof["outline_m"])
-    rise = run * roof["rise_per_12"] / 12
-    return low, low + rise / 2
+
+def level(found, names):
+    for label, height in found.items():
+        if label.startswith(names):
+            return height
+    return None
+
+
+def storey_heights(found, n_storeys, roof):
+    """[(height m, where it came from)] for each storey, bottom up."""
+    floors = [level(found, (name,)) for name in FLOOR_LEVELS]
+    floors = [h for h in floors if h is not None]
+    eave = level(found, EAVE_LEVEL)
+    heights = []
+    for k in range(n_storeys):
+        if k + 1 < len(floors):
+            heights.append((floors[k + 1] - floors[k], "level markers"))
+        elif eave is not None:
+            heights.append((eave - floors[k], "level markers (U/S ROOF FRAMING)"))
+        else:
+            # No eave marker: the eave sits one roof rise below the top of
+            # the roof (rise = slope x run of the biggest roof face).
+            main = max(roof["faces"], key=lambda f: f["plan_area_m2"])
+            top = level(found, TOP_LEVEL)
+            source = (
+                f"TOP OF ROOF {top:.2f} - roof rise {main['rise_m']:.2f} "
+                f"({main['slope']} x {main['run_m']:.1f} m, roof plan)"
+            )
+            heights.append((max(top - main["rise_m"] - floors[k], 0.0), source))
+    return heights
+
+
+def wall_above_eaves(roof):
+    """Wall area above the eaves, and its run of studs, from the roof faces.
+
+    Each sloped face ends in two triangular wall ends (run x rise / 2
+    each). A roof type with a single face is a mono-pitch roof and also
+    has a full-height wall along its high edge.
+    """
+    area = run = 0.0
+    for face in roof["faces"]:
+        area += face["run_m"] * face["rise_m"]
+        run += 2 * face["run_m"]
+        if sum(f["tag"] == face["tag"] for f in roof["faces"]) == 1 and face["rise_m"]:
+            area += face["length_m"] * face["rise_m"]
+            run += face["length_m"]
+    return area, run
 
 
 def wall_takeoff(pdf_path):
     doc = pymupdf.open(pdf_path)
-
-    plan_index, plan_title = find_sheet(pdf_path, "MAIN FLOOR PLAN")
-    plan = doc[plan_index]
-    mm_per_pt = PT_TO_MM * view_scale(plan, "MAIN FLOOR PLAN")
-    outline = exterior_outline(plan, mm_per_pt)
-    x0, y0, x1, y1 = outline.bounds
-
     roof = roof_takeoff(pdf_path)
-    elevation_index, _ = find_sheet(pdf_path, "ELEVATIONS")
-    low, height = mean_wall_height(doc, elevation_index, roof)
-    perimeter = outline.length * mm_per_pt / 1000
-    openings = sum(line["area_m2"] for line in opening_takeoff(pdf_path)["lines"])
+    found = levels(doc, pdf_path)
+    plans = floor_plans(pdf_path)
+    heights = storey_heights(found, len(plans), roof)
 
-    result = {
-        "plan": f"page {plan_index + 1} ({plan_title})",
-        "outline_m": ((x1 - x0) * mm_per_pt / 1000, (y1 - y0) * mm_per_pt / 1000),
-        "floor_area_m2": outline.area * (mm_per_pt / 1000) ** 2,
-        "perimeter_m": perimeter,
-        "wall_lengths_m": wall_lengths(outline, mm_per_pt),
-        "low_wall_m": low,
-        "height_m": height,
-        "wall_type": main_wall_type(plan),
-        "gross_area_m2": perimeter * height,
-        "openings_m2": openings,
-        "net_area_m2": perimeter * height - openings,
-    }
+    storeys = []
+    for (index, title, view), (height, source) in zip(plans, heights):
+        page = doc[index]
+        mm_per_pt = PT_TO_MM * view_scale(page, view)
+        outline = exterior_outline(page, mm_per_pt)
+        x0, y0, x1, y1 = outline.bounds
+        perimeter = outline.length * mm_per_pt / 1000
+        storeys.append(
+            {
+                "plan": f"page {index + 1} ({title})",
+                "floor": view.split()[0],
+                "outline_m": (
+                    (x1 - x0) * mm_per_pt / 1000,
+                    (y1 - y0) * mm_per_pt / 1000,
+                ),
+                "floor_area_m2": outline.area * (mm_per_pt / 1000) ** 2,
+                "perimeter_m": perimeter,
+                "wall_lengths_m": wall_lengths(outline, mm_per_pt),
+                "wall_type": main_wall_type(page),
+                "height_m": height,
+                "height_source": source,
+                "gross_area_m2": perimeter * height,
+            }
+        )
+
+    above, run = wall_above_eaves(roof)
+    openings = sum(line["area_m2"] for line in opening_takeoff(pdf_path)["lines"])
+    gross = sum(s["gross_area_m2"] for s in storeys) + above
     doc.close()
-    return result
+    return {
+        "storeys": storeys,
+        "levels": found,
+        "above_eaves_m2": above,
+        "above_eaves_run_m": run,
+        "wall_type": storeys[0]["wall_type"],
+        "perimeter_m": storeys[0]["perimeter_m"],
+        "gross_area_m2": gross,
+        "openings_m2": openings,
+        "net_area_m2": gross - openings,
+    }
 
 
 if __name__ == "__main__":
@@ -144,13 +258,24 @@ if __name__ == "__main__":
         sys.exit("usage: python -m embodied_carbon.walls <drawings.pdf>")
 
     r = wall_takeoff(sys.argv[1])
-    print(f"Plan: {r['plan']}")
-    print(f"  outside of walls: {r['outline_m'][0]:.2f} x {r['outline_m'][1]:.2f} m")
-    print(f"  gross floor area: {r['floor_area_m2']:.1f} m2")
-    print(f"Exterior wall type: {r['wall_type']}")
-    print(f"  perimeter:        {r['perimeter_m']:.2f} m  (measured)")
-    print(f"  low wall:         {r['low_wall_m']:.2f} m  (measured on elevations)")
-    print(f"  average height:   {r['height_m']:.2f} m  (low wall + half the roof rise)")
+    print("Levels read from elevations/sections:")
+    for label, height in sorted(r["levels"].items(), key=lambda kv: kv[1]):
+        print(f"  {height:7.3f} m  {label}")
+    print()
+    print(
+        f"{'floor':<8}{'outside m':>12}{'floor m2':>10}{'perim m':>9}{'height':>8}"
+        f"{'wall m2':>9}  type  height from"
+    )
+    for s in r["storeys"]:
+        size = f"{s['outline_m'][0]:.1f}x{s['outline_m'][1]:.1f}"
+        print(
+            f"{s['floor']:<8}{size:>12}{s['floor_area_m2']:>10.1f}"
+            f"{s['perimeter_m']:>9.2f}{s['height_m']:>8.2f}{s['gross_area_m2']:>9.1f}"
+            f"  {s['wall_type']:<5} {s['height_source']}"
+        )
+    print(
+        f"Above eaves (gable/mono wall ends, from roof faces): {r['above_eaves_m2']:.1f} m2"
+    )
     print(f"  gross wall area:  {r['gross_area_m2']:.1f} m2")
     print(f"  windows + doors: -{r['openings_m2']:.1f} m2")
     print(f"  net wall area:    {r['net_area_m2']:.1f} m2")

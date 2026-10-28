@@ -2,12 +2,13 @@
 # Checked 2026-10-27 on all 7 *_Drawings*.pdf files: every page except the
 # cover has sheet_no and title. Scale is blank only on M000, M300, M400 and
 # M500, where the drawings leave the SCALE: field empty.
- 
+
 import sys
- 
+from functools import cache
+
 import pymupdf
- 
- 
+
+
 def title_block_words(page):
     """Return (rect, text) for each word in the bottom-right title block."""
     words = []
@@ -19,8 +20,8 @@ def title_block_words(page):
             words.append((rect, word[4]))
     words.sort(key=lambda w: (round(w[0].y0), w[0].x0))
     return words
- 
- 
+
+
 def find_label(words, label):
     """Return the rect covering a label such as "SHEET NO:", or None."""
     parts = label.split()
@@ -32,32 +33,32 @@ def find_label(words, label):
                 rect |= word_rect
             return rect
     return None
- 
- 
+
+
 def join(words):
     return " ".join(text for _, text in words)
- 
- 
+
+
 def value_right_of(words, label_rect):
     """Words to the right of a label on the same line (within 10 pt)."""
     label_mid = (label_rect.y0 + label_rect.y1) / 2
     return join(
         (rect, text)
         for rect, text in words
-        if rect.x0 > label_rect.x1
-        and abs((rect.y0 + rect.y1) / 2 - label_mid) < 10
+        if rect.x0 > label_rect.x1 and abs((rect.y0 + rect.y1) / 2 - label_mid) < 10
     )
- 
- 
+
+
+@cache  # every step looks sheets up by title; read the title blocks once
 def index_sheets(pdf_path):
     """Return the title-block metadata for each page in a PDF."""
     records = []
     doc = pymupdf.open(pdf_path)
- 
+
     for page_number, page in enumerate(doc, start=1):
         record = {"page": page_number, "sheet_no": "", "title": "", "scale": ""}
         records.append(record)
- 
+
         words = title_block_words(page)
         title_label = find_label(words, "SHEET TITLE:")
         project_label = find_label(words, "PROJECT NO:")
@@ -65,19 +66,17 @@ def index_sheets(pdf_path):
         sheet_label = find_label(words, "SHEET NO:")
         if title_label is None:
             continue  # cover page, no title block
- 
+
         # Drop stray drawing text that pokes into the block from the left.
         words = [w for w in words if w[0].x0 > title_label.x0 - 10]
- 
+
         if scale_label:
             record["scale"] = value_right_of(words, scale_label)
- 
+
         if sheet_label:
             # The sheet number is printed large, just below its label.
-            record["sheet_no"] = join(
-                w for w in words if w[0].y1 > sheet_label.y1 + 1
-            )
- 
+            record["sheet_no"] = join(w for w in words if w[0].y1 > sheet_label.y1 + 1)
+
         if project_label:
             # Title words sit between SHEET TITLE: and PROJECT NO:. The
             # project name sits there too, but in smaller text, so keep
@@ -92,11 +91,11 @@ def index_sheets(pdf_path):
                 record["title"] = join(
                     w for w in between if w[0].height > 0.8 * tallest
                 )
- 
+
     doc.close()
     return records
- 
- 
+
+
 def find_sheet(pdf_path, title_start, discipline="A"):
     """0-based page index and title of the first sheet of a discipline
     (A = architectural, S = structural) whose title starts with title_start."""
@@ -108,10 +107,30 @@ def find_sheet(pdf_path, title_start, discipline="A"):
     raise ValueError(f"no {discipline} sheet titled {title_start!r}")
 
 
+FLOORS = ("MAIN", "SECOND", "THIRD", "FOURTH")
+
+
+def floor_plans(pdf_path):
+    """[(page index, sheet title, view title)] for each storey, bottom up.
+
+    Only the first sheet per floor is used: a second MAIN FLOOR PLAN sheet
+    (e.g. "- ENHANCED ACCESSIBILITY") is another layout of the same floor.
+    """
+    plans = []
+    for floor in FLOORS:
+        view = f"{floor} FLOOR PLAN"
+        try:
+            index, title = find_sheet(pdf_path, view)
+        except ValueError:
+            break
+        plans.append((index, title, view))
+    return plans
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: python -m embodied_carbon.intake <drawings.pdf>")
- 
+
     sheets = index_sheets(sys.argv[1])
     print(f"{'page':>4}  {'sheet_no':<12}  {'title':<40}  scale")
     for sheet in sheets:
@@ -119,4 +138,3 @@ if __name__ == "__main__":
             f"{sheet['page']:>4}  {sheet['sheet_no']:<12}  "
             f"{sheet['title']:<40}  {sheet['scale']}"
         )
- 

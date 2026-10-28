@@ -1,7 +1,7 @@
 """Windows and exterior doors (Phase 2, step 4).
 
 Sizes come from the door and window schedules (OPENINGS SCHEDULE sheet);
-counts come from the tags on the main floor plan.
+counts come from the tags on every floor plan.
 """
 
 import re
@@ -10,7 +10,7 @@ from collections import Counter
 
 import pymupdf
 
-from embodied_carbon.intake import find_sheet
+from embodied_carbon.intake import find_sheet, floor_plans
 
 TAG = re.compile(r"^[WD][A-Z]\d{2}$")  # WA01, DB01...
 
@@ -34,7 +34,7 @@ def read_schedules(page):
         starts = [i for i, t in enumerate(texts) if TAG.match(t)]
         if not starts:
             continue
-        texts = texts[starts[0]:]
+        texts = texts[starts[0] :]
         numbers = [int(t) for t in texts if t.isdigit() and int(t) >= 300]
         if len(numbers) < 2:
             continue
@@ -65,30 +65,33 @@ def opening_takeoff(pdf_path):
     schedule = read_schedules(schedule_page)
     exterior = exterior_door_types(schedule_page)
 
-    plan_index, plan_title = find_sheet(pdf_path, "MAIN FLOOR PLAN")
-    counts = Counter(
-        w[4] for w in doc[plan_index].get_text("words") if w[4] in schedule
-    )
-
     lines = []
-    for tag, count in sorted(counts.items()):
-        item = schedule[tag]
-        is_window = tag.startswith("W")
-        if not is_window and item["type"] not in exterior:
-            continue  # interior doors do not cut the exterior wall
-        area = item["width_mm"] * item["height_mm"] / 1e6
-        lines.append(
-            {
-                "tag": tag,
-                "kind": "window" if is_window else "exterior door",
-                "width_mm": item["width_mm"],
-                "height_mm": item["height_mm"],
-                "count": count,
-                "area_m2": area * count,
-            }
+    plans = floor_plans(pdf_path)
+    for storey, (plan_index, _, view) in enumerate(plans):
+        counts = Counter(
+            w[4] for w in doc[plan_index].get_text("words") if w[4] in schedule
         )
+        for tag, count in sorted(counts.items()):
+            item = schedule[tag]
+            is_window = tag.startswith("W")
+            if not is_window and item["type"] not in exterior:
+                continue  # interior doors do not cut the exterior wall
+            area = item["width_mm"] * item["height_mm"] / 1e6
+            lines.append(
+                {
+                    "storey": storey,
+                    "floor": view.split()[0],
+                    "tag": tag,
+                    "kind": "window" if is_window else "exterior door",
+                    "width_mm": item["width_mm"],
+                    "height_mm": item["height_mm"],
+                    "count": count,
+                    "area_m2": area * count,
+                }
+            )
     doc.close()
-    return {"plan": f"page {plan_index + 1} ({plan_title})", "lines": lines}
+    sheets = ", ".join(f"page {i + 1} ({view})" for i, _, view in plans)
+    return {"plan": sheets, "lines": lines}
 
 
 if __name__ == "__main__":
@@ -97,13 +100,15 @@ if __name__ == "__main__":
 
     result = opening_takeoff(sys.argv[1])
     print(f"Counted on {result['plan']}")
-    print(f"{'tag':<6}{'kind':<15}{'size mm':>12}{'count':>7}{'area m2':>10}")
+    print(
+        f"{'floor':<8}{'tag':<6}{'kind':<15}{'size mm':>12}{'count':>7}{'area m2':>10}"
+    )
     total = 0.0
     for line in result["lines"]:
         total += line["area_m2"]
         size = f"{line['width_mm']}x{line['height_mm']}"
         print(
-            f"{line['tag']:<6}{line['kind']:<15}{size:>12}"
+            f"{line['floor']:<8}{line['tag']:<6}{line['kind']:<15}{size:>12}"
             f"{line['count']:>7}{line['area_m2']:>10.2f}"
         )
-    print(f"{'Total':<40}{total:>10.2f}")
+    print(f"{'Total':<48}{total:>10.2f}")

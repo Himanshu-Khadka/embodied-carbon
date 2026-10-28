@@ -57,6 +57,15 @@ def concrete_outline(page):
     return unary_union(shapes)
 
 
+def slab_outline(beam):
+    """Slab = everything inside the outer grade beam ring, minus any interior
+    grade beams (multi-unit buildings have one slab bay per unit)."""
+    parts = list(getattr(beam, "geoms", [beam]))
+    main = max(parts, key=lambda g: g.area)
+    bays = unary_union([Polygon(ring) for ring in main.interiors])
+    return bays.difference(unary_union([g for g in parts if g is not main]))
+
+
 def check_scale(page, outline, mm_per_pt):
     """Compare the measured outline against the overall dimension strings.
 
@@ -77,7 +86,8 @@ def check_scale(page, outline, mm_per_pt):
 
 def note_value(page, pattern):
     """First number matched by a regex in the page text, as a float."""
-    match = re.search(pattern, page.get_text(), re.IGNORECASE | re.DOTALL)
+    text = " ".join(page.get_text().split())  # notes wrap across lines
+    match = re.search(pattern, text, re.IGNORECASE)
     if not match:
         raise ValueError(f"note not found: {pattern}")
     return float(match.group(1))
@@ -125,7 +135,8 @@ def match_factor(factors, spec):
     candidates = [
         row
         for row in factors
-        if int(row["strength_mpa"]) == spec["strength_mpa"] and row["air"] == spec["air"]
+        if int(row["strength_mpa"]) == spec["strength_mpa"]
+        and row["air"] == spec["air"]
     ]
     exact = [row for row in candidates if row["exposure"] == spec["exposure"]]
     if exact:
@@ -146,9 +157,11 @@ def concrete_takeoff(pdf_path):
     m2_per_pt2 = (mm_per_pt / 1000) ** 2
 
     beam = concrete_outline(page)
-    slab = Polygon(beam.interiors[0])  # the slab fills the beam's inside
+    slab = slab_outline(beam)
 
-    beam_depth = note_value(page, r"\d+\s*x\s*(\d+)\s*DP\.?\s*CONC\.?\s*GRADE BEAM") / 1000
+    beam_depth = (
+        note_value(page, r"\d+\s*x\s*(\d+)\s*DP\.?\s*CONC\.?\s*GRADE BEAM") / 1000
+    )
     slab_thickness = note_value(page, r"(\d+)\s*mm THICK CONCRETE SLAB") / 1000
 
     result = {
@@ -186,7 +199,9 @@ if __name__ == "__main__":
     result = concrete_takeoff(sys.argv[1])
     print(f"Foundation plan on page {result['page']}, scale 1:{result['scale']}")
     for dimension, measured, error in result["scale_check"]:
-        print(f"  scale check: drawn {dimension} mm, measured {measured:.0f} mm ({error:+.2f}%)")
+        print(
+            f"  scale check: drawn {dimension} mm, measured {measured:.0f} mm ({error:+.2f}%)"
+        )
     print()
     print(
         f"{'element':<16}{'area m2':>9}{'depth m':>9}{'volume m3':>11}"
