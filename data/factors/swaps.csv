@@ -1,0 +1,9 @@
+from,to,basis,label,note
+xps_insulation,eps_insulation,equal_r,"XPS foam -> EPS foam (same R-value)","EPS needs ~40% more thickness for the same R; use Type II/IX below grade"
+xps_insulation,mineral_wool_board,equal_r,"XPS foam -> stone wool board (same R-value)","check below-grade/compressive rating with supplier"
+mineral_wool_batt,fibreglass_batt,equal_r,"Stone wool batts -> glass fibre batts (same R-value)","glass fibre is combustible-rated differently: keep stone wool where A003 asks for NON-COMBUSTIBLE"
+steel_roofing,asphalt_shingles,same_qty,"Steel roof -> asphalt shingles","shorter service life (~25-30 yr vs 40-60 yr); A1-A3 only"
+concrete,GUL/HSL 20 FA,concrete,"GU cement -> GUL cement + 20% fly ash (same strength)","same Concrete Alberta EPD table; check set time and finishing in cold weather"
+mineral_wool_batt,cellulose_dense_pack,equal_r,"Stone wool batts -> dense-pack cellulose (same R-value)","blown into closed cavities by an installer; check fire rating where A003 asks for NON-COMBUSTIBLE"
+fibreglass_batt,cellulose_dense_pack,equal_r,"Glass fibre batts -> dense-pack cellulose (same R-value)","blown into closed cavities by an installer"
+fibre_cement_cladding,vinyl_siding,same_qty,"Fibre cement -> vinyl siding","combustible: not allowed where A003 asks for NON-COMBUSTIBLE cladding"

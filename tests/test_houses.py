@@ -22,13 +22,13 @@ pytestmark = pytest.mark.slow
 
 HOUSES = {
     # name: (storeys, IFC net wall m2, IFC concrete m3 or None, total kgCO2e)
-    "AB_ADU_01": (1, 127, 18.0, 19842),
-    "AB_ADU_02": (2, 154, 17.3, 23500),
-    "AB_Rowhouse_01": (2, 303, 37.2, 57531),
-    "AB_Rowhouse_02": (2, 392, 53.1, 68636),
-    "AB_Fourplex_01": (2, 287, None, 45265),  # IFC slab modelled as 454 mm block
-    "AB_Fourplex_02": (3, 356, None, 65805),
-    "AB_Sixplex": (3, 377, None, 71698),
+    "AB_ADU_01": (1, 127, 18.0, 19630),
+    "AB_ADU_02": (2, 154, 17.3, 22872),
+    "AB_Rowhouse_01": (2, 303, 37.2, 56911),
+    "AB_Rowhouse_02": (2, 392, 53.1, 68250),
+    "AB_Fourplex_01": (2, 287, None, 44364),  # IFC slab modelled as 454 mm block
+    "AB_Fourplex_02": (3, 356, None, 64651),
+    "AB_Sixplex": (3, 377, None, 70567),
 }
 
 
@@ -84,10 +84,11 @@ def test_every_counted_line_has_a_factor(name):
 
 
 def test_adu_01_interior_walls_vs_ifc():
-    # IFC ADU 01 interior walls: P1 10.33 m3 / 0.121 m, P2 0.98 / 0.201,
-    # P5 2.83 / 0.118, all / 3.0 m high = about 35 m of wall.
+    # IFC ADU 01 P1 walls: 10.33 m3 / 0.121 m = 85 m2 gross. IFC walls
+    # overlap at corners and run to the vaulted ceiling, so ours sits lower.
     r = partition_takeoff(drawings("AB_ADU_01"), walls("AB_ADU_01"))
-    assert sum(r["lengths_m"].values()) == pytest.approx(35, rel=0.15)
+    s = r["storeys"][0]
+    assert s["lengths_m"]["P1"] * s["height_m"] == pytest.approx(85, rel=0.20)
 
 
 @pytest.mark.parametrize("name", HOUSES)

@@ -221,6 +221,8 @@ def wall_takeoff(pdf_path):
         storeys.append(
             {
                 "plan": f"page {index + 1} ({title})",
+                "page_index": index,
+                "outline_pt": list(outline.exterior.coords),
                 "floor": view.split()[0],
                 "outline_m": (
                     (x1 - x0) * mm_per_pt / 1000,
@@ -237,7 +239,10 @@ def wall_takeoff(pdf_path):
         )
 
     above, run = wall_above_eaves(roof)
-    openings = sum(line["area_m2"] for line in opening_takeoff(pdf_path)["lines"])
+    try:
+        openings = sum(line["area_m2"] for line in opening_takeoff(pdf_path)["lines"])
+    except ValueError:  # no openings schedule: wall area stays gross (gap report)
+        openings = 0.0
     gross = sum(s["gross_area_m2"] for s in storeys) + above
     doc.close()
     return {

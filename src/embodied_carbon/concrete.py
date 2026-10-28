@@ -131,12 +131,14 @@ def load_factors(path=FACTORS_CSV):
 
 def match_factor(factors, spec):
     """Pick the EPD row with the same strength and air, preferring the
-    same exposure class."""
+    same exposure class. Plain GU cement, no fly ash: the drawings name no
+    supplementary materials (those rows are swap options)."""
     candidates = [
         row
         for row in factors
         if int(row["strength_mpa"]) == spec["strength_mpa"]
         and row["air"] == spec["air"]
+        and row["fly_ash_pct"] == "0"
     ]
     exact = [row for row in candidates if row["exposure"] == spec["exposure"]]
     if exact:

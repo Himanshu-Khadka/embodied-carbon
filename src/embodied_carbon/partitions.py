@@ -22,9 +22,10 @@ from embodied_carbon.assemblies import parse_assemblies
 from embodied_carbon.concrete import PT_TO_MM, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans
 from embodied_carbon.openings import exterior_door_types, read_schedules
+from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.walls import WALL_STROKE, exterior_outline, wall_takeoff
 
-INSET_MM = 150  # keep clear of the exterior walls' inner face
+INSET_MARGIN_MM = 60  # past the exterior wall's inner face
 MIN_PIECE_MM = 50  # shorter bits are hatching or line joins
 MAX_GAP_MM = 420  # widest wall we look for (2x6 double-stud demising wall)
 
@@ -100,10 +101,19 @@ def pick_type(gap, types, tag_counts):
     return best
 
 
+def vaulted_rise(roof, assemblies):
+    """Extra height of top-storey walls under a vaulted ceiling: half the
+    rise of the biggest roof face, when its A003 type is VAULTED."""
+    main = max(roof["faces"], key=lambda f: f["plan_area_m2"])
+    title = assemblies.get(main["tag"], {}).get("title", "").upper()
+    return main["rise_m"] / 2 if "VAULTED" in title else 0.0
+
+
 def partition_takeoff(pdf_path, walls=None):
     doc = pymupdf.open(pdf_path)
     assemblies = parse_assemblies(pdf_path)
     walls = walls or wall_takeoff(pdf_path)
+    extra = vaulted_rise(roof_takeoff(pdf_path), assemblies)
     plans = floor_plans(pdf_path)
 
     tag_counts = Counter(
@@ -115,16 +125,25 @@ def partition_takeoff(pdf_path, walls=None):
     # Only types actually tagged on the plans can be picked.
     types = {t: wall_thickness(a) for t, a in assemblies.items() if t in tag_counts}
 
-    schedule_page = doc[find_sheet(pdf_path, "OPENINGS SCHEDULE")[0]]
-    schedule = read_schedules(schedule_page)
-    exterior = exterior_door_types(schedule_page)
+    try:
+        schedule_page = doc[find_sheet(pdf_path, "OPENINGS SCHEDULE")[0]]
+        schedule = read_schedules(schedule_page)
+        exterior = exterior_door_types(schedule_page)
+    except ValueError:  # no door schedule: interior doors not taken off
+        schedule, exterior = {}, set()
 
     heights = [s["height_m"] for s in walls["storeys"]]
     storeys = []
     for k, (index, title, view) in enumerate(plans):
         page = doc[index]
         mm_per_pt = PT_TO_MM * view_scale(page, view)
-        inside = exterior_outline(page, mm_per_pt).buffer(-INSET_MM / mm_per_pt)
+        # The outline is the outside face; step in by the exterior wall's
+        # own thickness so its inner face isn't taken for an interior wall.
+        inset = (
+            wall_thickness(assemblies[walls["storeys"][k]["wall_type"]])
+            + INSET_MARGIN_MM
+        )
+        inside = exterior_outline(page, mm_per_pt).buffer(-inset / mm_per_pt)
         lines = face_lines(page, inside, mm_per_pt)
         total = sum(
             (a1 - a0) * mm_per_pt / 1000
@@ -142,6 +161,9 @@ def partition_takeoff(pdf_path, walls=None):
         share = {t: m / paired for t, m in by_type.items()} if paired else {}
 
         height, source = heights[k], "storey height (walls.py)"
+        if k == len(plans) - 1 and extra and height >= 1.0:
+            height += extra
+            source += f" + {extra:.2f} m (half the rise of the vaulted roof)"
         if height < 1.0:
             height = max(heights)
             source = (
@@ -161,6 +183,8 @@ def partition_takeoff(pdf_path, walls=None):
         storeys.append(
             {
                 "plan": f"page {index + 1} ({title})",
+                "page_index": index,
+                "faces_pt": lines,
                 "floor": view.split()[0],
                 "length_m": length,
                 "lengths_m": {t: length * s for t, s in share.items()},
