@@ -23,3 +23,7 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.17.1",
 ]
+
+[tool.pytest.ini_options]
+# PyMuPDF/ifcopenshell are built with SWIG, which warns on Python 3.12+. Not our code.
+filterwarnings = ["ignore:builtin type .* has no __module__:DeprecationWarning"]
