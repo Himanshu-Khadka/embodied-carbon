@@ -1,0 +1,8 @@
+mix,strength_mpa,air,exposure,fly_ash_pct,gwp_kgco2e_per_m3,module,geography,data_type,source,epd_id,table,valid_until
+25 MPa concrete with air GU/HS,25,yes,,0,348.71,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,7,2027-07-27
+25 MPa concrete without air & 0.55 W/CM ratio (N-CF) GU/HS,25,no,N,0,334.88,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,8,2027-07-27
+30 MPa concrete with air GU/HS,30,yes,,0,404.35,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,9,2027-07-27
+30 MPa concrete without air GU/HS,30,no,,0,365.60,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,11,2027-07-27
+32 MPa concrete with air & 0.45 W/CM ratio (C-2) GU/HS,32,yes,C-2,0,434.93,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,13,2027-07-27
+32 MPa concrete with air (S-2 exposed to F/T) GU/HS,32,yes,S-2,0,396.08,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,14,2027-07-27
+32 MPa concrete without air (S-2 with no F/T) GU/HS,32,no,S-2,0,380.25,A1-A3,Alberta,industry-average,Concrete Alberta Member Industry-Wide EPD for Ready-Mixed Concrete (ASTM International),EPD 346,15,2027-07-27
