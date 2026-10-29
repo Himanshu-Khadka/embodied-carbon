@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as sample } from "@/app/api/samples/[name]/route";
 import { GET as samples } from "@/app/api/samples/route";
-import { POST as takeoff } from "@/app/api/takeoff/route";
+import { POST as analyze } from "@/app/api/analyze/route";
 
 const params = (name: string) => ({ params: Promise.resolve({ name }) });
 
 function upload(name: string, bytes: string) {
   const body = new FormData();
   body.append("file", new File([bytes], name));
-  return new Request("http://app/api/takeoff", { method: "POST", body });
+  return new Request("http://app/api/analyze", { method: "POST", body });
 }
 
 function engineReturns(status: number, json: unknown) {
@@ -62,8 +62,8 @@ describe("api", () => {
 
   it("only takes PDFs", async () => {
     const spy = engineReturns(200, {});
-    expect((await takeoff(upload("x.txt", "hi"))).status).toBe(400);
-    const bad = await takeoff(upload("x.pdf", "not a pdf"));
+    expect((await analyze(upload("x.txt", "hi"))).status).toBe(400);
+    const bad = await analyze(upload("x.pdf", "not a pdf"));
     expect(bad.status).toBe(422);
     expect((await bad.json()).detail).toContain("could not read");
     expect(spy).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ describe("api", () => {
 
   it("sends a real PDF to the engine", async () => {
     const spy = engineReturns(200, { total_kg: 1 });
-    const res = await takeoff(upload("set.pdf", "%PDF-1.7 ..."));
+    const res = await analyze(upload("set.pdf", "%PDF-1.7 ..."));
     expect(res.status).toBe(200);
     const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toMatch(/\/api\/takeoff$/);

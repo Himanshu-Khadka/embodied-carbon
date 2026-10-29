@@ -1,4 +1,4 @@
-// Talks to the Python takeoff engine (src/embodied_carbon/web.py).
+// Talks to the Python engine (src/embodied_carbon/web.py).
 // Only this server calls it; the browser never sees its address.
 
 const TIMEOUT_MS = 5 * 60 * 1000; // a new set takes ~20 s; big sets longer
@@ -25,7 +25,7 @@ export async function engine(path: string, init: RequestInit = {}): Promise<Resp
     });
   } catch (e) {
     const why = e instanceof Error && e.name === "TimeoutError" ? "took too long" : "is not reachable";
-    return fail(502, `The takeoff engine ${why}. Start it with: uv run uvicorn embodied_carbon.web:app`);
+    return fail(502, `The carbon engine ${why}. Start it with: uv run uvicorn embodied_carbon.web:app`);
   }
   return new Response(res.body, {
     status: res.status,

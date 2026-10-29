@@ -1,6 +1,7 @@
 // The maths the page does in the browser: edited quantities, swaps, CSV.
 // The engine measures; this only rescales its rows.
 
+import { FAMILIES, type Family, familyOf } from "./families";
 import type { ActiveSwaps, Facts, Report, Status } from "./types";
 
 /** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps. */
@@ -87,4 +88,49 @@ export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Fac
     ["total kgCO2e A1-A3", sum(kg).toFixed(0)].map(cell).join(","),
   );
   return lines.join("\n");
+}
+
+export interface Segment {
+  family: Family;
+  kg: number;
+  rows: number[]; // BoQ row indexes
+}
+
+export interface Part {
+  name: string;
+  kg: number;
+  rows: number[];
+  segments: Segment[]; // in family order, empty ones left out
+}
+
+/** Carbon by building part (the BoQ category), each split by material family. */
+export function parts(r: Report, kg: number[]): Part[] {
+  const byPart = new Map<string, Part>();
+  r.boq.forEach((row, i) => {
+    let p = byPart.get(row.category);
+    if (!p) byPart.set(row.category, (p = { name: row.category, kg: 0, rows: [], segments: [] }));
+    p.kg += kg[i];
+    p.rows.push(i);
+    const fam = familyOf(row.material);
+    let seg = p.segments.find((x) => x.family.id === fam.id);
+    if (!seg) p.segments.push((seg = { family: fam, kg: 0, rows: [] }));
+    seg.kg += kg[i];
+    seg.rows.push(i);
+  });
+  const order = (f: Family) => FAMILIES.indexOf(f);
+  for (const p of byPart.values()) p.segments.sort((a, b) => order(a.family) - order(b.family));
+  return [...byPart.values()].sort((a, b) => b.kg - a.kg);
+}
+
+/** Carbon by material family, biggest first. */
+export function families(r: Report, kg: number[]): { family: Family; kg: number; rows: number[] }[] {
+  const out = new Map<string, { family: Family; kg: number; rows: number[] }>();
+  r.boq.forEach((row, i) => {
+    const fam = familyOf(row.material);
+    const f = out.get(fam.id) ?? { family: fam, kg: 0, rows: [] };
+    f.kg += kg[i];
+    f.rows.push(i);
+    out.set(fam.id, f);
+  });
+  return [...out.values()].sort((a, b) => b.kg - a.kg);
 }
