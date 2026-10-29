@@ -5,10 +5,10 @@ import { POST as analyze } from "@/app/api/analyze/route";
 
 const params = (name: string) => ({ params: Promise.resolve({ name }) });
 
-function upload(name: string, bytes: string) {
+function upload(name: string, bytes: string, query = "") {
   const body = new FormData();
   body.append("file", new File([bytes], name));
-  return new Request("http://app/api/analyze", { method: "POST", body });
+  return new Request(`http://app/api/analyze${query}`, { method: "POST", body });
 }
 
 function engineReturns(status: number, json: unknown) {
@@ -74,7 +74,16 @@ describe("api", () => {
     const res = await analyze(upload("set.pdf", "%PDF-1.7 ..."));
     expect(res.status).toBe(200);
     const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toMatch(/\/api\/takeoff$/);
+    expect(url).toMatch(/\/api\/takeoff\?engine=rules$/);
     expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+  });
+
+  it("passes the engine choice through, and only known ones", async () => {
+    const spy = engineReturns(200, { total_kg: 1 });
+    await analyze(upload("set.pdf", "%PDF-1.7 ...", "?engine=api"));
+    await analyze(upload("set.pdf", "%PDF-1.7 ...", "?engine=rm%20-rf"));
+    const urls = spy.mock.calls.map((c) => String(c[0]));
+    expect(urls[0]).toMatch(/engine=api$/);
+    expect(urls[1]).toMatch(/engine=rules$/);
   });
 });

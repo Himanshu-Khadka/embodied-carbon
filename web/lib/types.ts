@@ -2,6 +2,9 @@
 
 export type Status = "measured" | "inferred" | "assumed";
 
+/** "rules": our own drawing reader. "api": the reader plus a model call. */
+export type Engine = "rules" | "api";
+
 export interface BoqRow {
   category: string;
   assembly: string;
@@ -15,6 +18,9 @@ export interface BoqRow {
   sheets?: string;
   note?: string;
   factor?: string;
+  floor?: string; // "Foundation", "Main", "Second", "Third", "Roof" or "Whole building"
+  pages?: number[]; // 1-based PDF pages the quantity was read from
+  source?: string; // how the quantity was got, e.g. "1.42 pt wall lines on A101"
 }
 
 export interface Swap {
@@ -69,6 +75,9 @@ export interface Report {
   not_counted: string[];
   plans: Plan[];
   cached?: boolean;
+  engine?: Engine;
+  floors?: string[]; // storey order for the floor slider
+  api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number };
 }
 
 // Things the drawings don't give; the user enters them.

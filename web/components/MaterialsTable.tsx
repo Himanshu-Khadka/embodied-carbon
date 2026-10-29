@@ -1,17 +1,23 @@
 "use client";
 
-import { forwardRef, useMemo, useState } from "react";
+import { forwardRef, Fragment, useMemo, useState } from "react";
 import { elementOf } from "@/lib/elements";
 import { familyColor, familyOf } from "@/lib/families";
+import { floorOf, sourcesOf } from "@/lib/floors";
 import { type Focus, matches } from "@/lib/focus";
 import { fmt } from "@/lib/format";
 import type { Report } from "@/lib/types";
 import { CommitInput } from "./CommitInput";
 
+const cite = (x: { sheet: string; page?: number }) => (x.page ? `${x.sheet ? `${x.sheet} ` : ""}p.${x.page}` : x.sheet);
+
 type SortKey = "kg" | "element" | "item";
 
 interface Props {
   report: Report;
+  rows: number[]; // rows on the chosen floor
+  floor?: string;
+  onClearFloor: () => void;
   qty: number[];
   kg: number[];
   total: number;
@@ -30,12 +36,13 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
   const R = p.report;
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("kg");
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (i: number) => setOpen((o) => (o.has(i) ? new Set([...o].filter((x) => x !== i)) : new Set([...o, i])));
   const edits = p.qty.filter((v, i) => v !== R.boq[i].qty).length;
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const idx = R.boq
-      .map((_, i) => i)
+    const idx = p.rows
       .filter((i) => matches(R, i, p.pin))
       .filter((i) => {
         if (!needle) return true;
@@ -48,7 +55,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
       item: (a, b) => R.boq[a].item.localeCompare(R.boq[b].item),
     };
     return idx.sort(by[sort]);
-  }, [R, p.pin, p.kg, q, sort]);
+  }, [R, p.rows, p.pin, p.kg, q, sort]);
 
   const shown = visible.reduce((a, i) => a + p.kg[i], 0);
   const head = (key: SortKey, label: string, cls = "") => (
@@ -61,6 +68,14 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
     <section ref={ref} style={{ scrollMarginTop: 24 }}>
       <div className="bar-head">
         <h2>Materials</h2>
+        {p.floor && (
+          <span className="chip">
+            {p.floor}
+            <button aria-label={`Show all floors`} onClick={p.onClearFloor}>
+              ×
+            </button>
+          </span>
+        )}
         {p.pin && (
           <span className="chip">
             {p.filterLabel}
@@ -70,7 +85,14 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <input className="search" type="search" placeholder="Search" aria-label="Search materials" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input
+          className="search"
+          type="search"
+          placeholder="Search"
+          aria-label="Search materials"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
         {edits > 0 && (
           <button className="link" onClick={p.onReset}>
             Undo {edits} edit{edits > 1 ? "s" : ""}
@@ -84,6 +106,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
         <thead>
           <tr>
             {head("element", "Element")}
+            <th>Floor</th>
             {head("item", "Item")}
             <th>Material</th>
             <th className="r">Quantity</th>
@@ -95,7 +118,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
         <tbody>
           {visible.length === 0 && (
             <tr>
-              <td colSpan={7} className="muted empty">
+              <td colSpan={8} className="muted empty">
                 No rows match.
               </td>
             </tr>
@@ -104,44 +127,93 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
             const r = R.boq[i];
             const fam = familyOf(r.material);
             const on = !!p.hover && p.hover.row == null && (p.hover.element || p.hover.family) && matches(R, i, p.hover);
+            const src = sourcesOf(R, i);
+            const isOpen = open.has(i);
             return (
-              <tr
-                key={i}
-                className={`${p.swapped.has(i) ? "swapped" : ""}${on || p.hover?.row === i ? " on" : ""}`}
-                onPointerEnter={() => p.onHover({ row: i })}
-                onPointerLeave={() => p.onHover(null)}
-              >
-                <td className="muted">{elementOf(r.category).label}</td>
-                <td title={[r.assembly, r.note].filter(Boolean).join(" · ")}>
-                  {r.item}
-                  {p.swapped.has(i) && <span className="tag">swapped</span>}
-                </td>
-                <td className="nowrap">
-                  <i className="sw" style={{ background: familyColor(fam) }} />
-                  {fam.label}
-                </td>
-                <td className="r nowrap">
-                  <CommitInput
-                    value={+p.qty[i].toFixed(2)}
-                    className={`qty${p.qty[i] !== r.qty ? " edited" : ""}`}
-                    label={`Quantity of ${r.item} in ${r.unit}`}
-                    onCommit={(v) => p.onQty(i, v)}
-                  />{" "}
-                  <span className="muted unit">{r.unit}</span>
-                </td>
-                <td className="r num">{fmt(p.kg[i])}</td>
-                <td className="r num muted">{fmt((100 * p.kg[i]) / (p.total || 1), 1)}%</td>
-                <td className="nowrap small" title={r.factor}>
-                  <span className={`st ${r.status}`}>{r.status}</span>
-                  {r.sheets && <span className="code muted"> {r.sheets}</span>}
-                </td>
-              </tr>
+              <Fragment key={i}>
+                <tr
+                  className={`${p.swapped.has(i) ? "swapped" : ""}${on || p.hover?.row === i ? " on" : ""}`}
+                  onPointerEnter={() => p.onHover({ row: i })}
+                  onPointerLeave={() => p.onHover(null)}
+                >
+                  <td className="muted">{elementOf(r.category).label}</td>
+                  <td className="muted nowrap">{floorOf(R, i)}</td>
+                  <td title={[r.assembly, r.note].filter(Boolean).join(" · ")}>
+                    {r.item}
+                    {p.swapped.has(i) && <span className="tag">swapped</span>}
+                  </td>
+                  <td className="nowrap">
+                    <i className="sw" style={{ background: familyColor(fam) }} />
+                    {fam.label}
+                  </td>
+                  <td className="r nowrap">
+                    <CommitInput
+                      value={+p.qty[i].toFixed(2)}
+                      className={`qty${p.qty[i] !== r.qty ? " edited" : ""}`}
+                      label={`Quantity of ${r.item} in ${r.unit}`}
+                      onCommit={(v) => p.onQty(i, v)}
+                    />{" "}
+                    <span className="muted unit">{r.unit}</span>
+                  </td>
+                  <td className="r num">{fmt(p.kg[i])}</td>
+                  <td className="r num muted">{fmt((100 * p.kg[i]) / (p.total || 1), 1)}%</td>
+                  <td className="nowrap small">
+                    <button className="audit" aria-expanded={isOpen} onClick={() => toggle(i)}>
+                      <span className={`st ${r.status}`}>{r.status}</span>
+                      <span className="code">
+                        {src.length ? cite(src[0]) : "–"}
+                        {src.length > 1 && ` +${src.length - 1}`}
+                      </span>
+                    </button>
+                  </td>
+                </tr>
+                {isOpen && (
+                  <tr className="trail">
+                    <td colSpan={8}>
+                      <dl>
+                        <dt>From</dt>
+                        <dd>
+                          {src.length
+                            ? src.map((x, k) => (
+                                <span key={k}>
+                                  {k > 0 && "; "}
+                                  <b className="code">{x.sheet || "page"}</b> {x.title}
+                                  {x.page ? `, PDF page ${x.page}` : ""}
+                                </span>
+                              ))
+                            : "Not tied to a sheet"}
+                        </dd>
+                        <dt>How</dt>
+                        <dd>{[r.source, r.assembly && `assembly ${r.assembly}`, r.note].filter(Boolean).join(" · ") || r.status}</dd>
+                        <dt>Quantity</dt>
+                        <dd className="num">
+                          {fmt(r.qty, 2)} {r.unit} on the drawings
+                          {p.qty[i] !== r.qty && (
+                            <>
+                              , <b>edited to {fmt(p.qty[i], 2)}</b>
+                            </>
+                          )}
+                        </dd>
+                        <dt>Factor</dt>
+                        <dd>
+                          {r.kg_per_unit != null && (
+                            <span className="num">
+                              {fmt(r.kg_per_unit, 2)} kgCO₂e/{r.unit} ·{" "}
+                            </span>
+                          )}
+                          {r.factor || "–"}
+                        </dd>
+                      </dl>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={4}>{p.pin || q ? `${visible.length} of ${R.boq.length} rows` : `${R.boq.length} rows`}</td>
+            <td colSpan={5}>{p.pin || q || p.floor ? `${visible.length} of ${R.boq.length} rows` : `${R.boq.length} rows`}</td>
             <td className="r num">{fmt(shown)}</td>
             <td className="r num">{fmt((100 * shown) / (p.total || 1), 1)}%</td>
             <td />

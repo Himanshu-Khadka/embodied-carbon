@@ -176,3 +176,35 @@ table.plain { width: 100%; border-collapse: collapse; }
   .slice, .progress span { transition: none; }
   .progress.busy span { animation: none; width: 100%; opacity: 0.4; }
 }
+
+/* floor slider */
+.floors { margin-bottom: 40px; }
+.floor-cols { display: grid; gap: 12px; align-items: end; }
+.floor-col { display: grid; grid-template-rows: auto 120px auto; gap: 6px; border: 0; background: none; padding: 6px 4px; cursor: pointer; text-align: center; color: var(--ink-2); }
+.floor-col:hover { background: var(--hover); }
+.floor-col.on { color: var(--ink); }
+.floor-col.on .floor-label { font-weight: 700; }
+.floor-kg { font-size: 12px; }
+.floor-col.on .floor-kg { font-weight: 600; }
+.floor-stack { display: flex; flex-direction: column-reverse; justify-content: flex-start; width: 56%; margin: 0 auto; height: 120px; border-bottom: 1px solid var(--ink); }
+.floor-stack i { display: block; width: 100%; border-top: 1px solid var(--paper); transition: opacity 140ms; }
+.floor-stack i.dim { opacity: 0.3; }
+.floor-col:not(.on) .floor-stack { opacity: 0.55; }
+.floor-col:not(.on):hover .floor-stack { opacity: 0.85; }
+.floor-label { font-size: 13px; }
+.floors input[type="range"] { display: block; margin-top: 8px; accent-color: var(--ink); cursor: pointer; }
+
+/* audit trail */
+.audit { border: 0; background: none; padding: 0; cursor: pointer; display: inline-flex; gap: 8px; align-items: baseline; color: inherit; }
+.audit .code { text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.audit:hover .code, .audit[aria-expanded="true"] .code { text-decoration-color: var(--ink); }
+.plain tr.trail td { background: var(--hover); padding: 10px 14px 12px; }
+.trail dl { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 4px 16px; font-size: 13px; }
+.trail dt { color: var(--ink-3); }
+.trail .code { font-size: 12px; }
+
+/* engine choice */
+.engine { display: flex; gap: 8px; align-items: center; margin-top: 16px; font-size: 13px; }
+.engine button { border: 1px solid var(--rule); background: var(--paper); border-radius: 2px; padding: 4px 10px; cursor: pointer; }
+.engine button[aria-checked="true"] { border-color: var(--ink); font-weight: 600; }
+.engine button[aria-checked="true"] .muted { font-weight: 400; }
