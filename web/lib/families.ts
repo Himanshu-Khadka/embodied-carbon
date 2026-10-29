@@ -1,6 +1,4 @@
-// Material families: what a BoQ row is made of. The chart splits every
-// building part by these. Order = colour slot = stacking order (it is the
-// validated order, so keep it).
+// Material families: what a BoQ row is made of. Order = colour step.
 
 export interface Family {
   id: string;
@@ -36,7 +34,7 @@ export function familyOf(material: string): Family {
   return FAMILIES.find((f) => f.id === id)!;
 }
 
-/** CSS colour for a family: a validated series slot, or the neutral fill. */
+/** CSS colour for a family: its step on the material ramp, or the neutral fill. */
 export function familyColor(f: Family): string {
-  return f.slot ? `var(--series-${f.slot})` : "var(--series-neutral)";
+  return f.slot ? `var(--mat-${f.slot})` : "var(--neutral)";
 }

@@ -68,14 +68,13 @@ export default function Home() {
     <>
       <div className="topbar">
         <span className="wordmark">
-          <i aria-hidden />
           Carbon Ledger
         </span>
         {report && <span className="file" title={report.name}>{report.name}</span>}
         <span className="spacer" />
         {samples.length > 0 && (
           <select aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
-            <option value="">Open a sample set…</option>
+            <option value="">Samples</option>
             {samples.map((n) => (
               <option key={n}>{n}</option>
             ))}
@@ -95,8 +94,8 @@ export default function Home() {
                 if (f) analyze(f);
               }}
             />
-            <button className="btn primary" onClick={() => picker.current?.click()}>
-              Upload another PDF
+            <button className="btn" onClick={() => picker.current?.click()}>
+              New PDF
             </button>
           </>
         )}

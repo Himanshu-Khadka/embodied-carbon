@@ -2,17 +2,24 @@
 
 import { useMemo, useRef, useState } from "react";
 import { boqCsv, summarize, withFloorArea, withPileLength } from "@/lib/carbon";
+import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
+import { FAMILIES, familyColor, familyOf } from "@/lib/families";
+import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt } from "@/lib/format";
 import type { ActiveSwaps, Facts, Report } from "@/lib/types";
-import { CarbonMap, type Focus } from "./CarbonMap";
 import { CommitInput } from "./CommitInput";
+import { Donut, type Slice } from "./Donut";
 import { MaterialsTable } from "./MaterialsTable";
 import { PlanView } from "./PlanView";
 
 const JURISDICTIONS = ["", "Alberta", "British Columbia", "Saskatchewan", "Manitoba", "Ontario", "Quebec", "Atlantic Canada", "Territories"];
-const STATUS_COLOR = { measured: "var(--color-success)", inferred: "var(--color-info)", assumed: "var(--color-warning)" };
 
-// One loaded report. Mount with a new key per load so edits start fresh.
+function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
+  const out = new Map<string, number>();
+  for (const i of idx) out.set(keys(i), (out.get(keys(i)) ?? 0) + kg[i]);
+  return out;
+}
+
 export function Results({ report: R }: { report: Report }) {
   const [qty, setQty] = useState(() => R.boq.map((r) => r.qty));
   const [active, setActive] = useState<ActiveSwaps>({});
@@ -25,9 +32,27 @@ export function Results({ report: R }: { report: Report }) {
   const s = useMemo(() => summarize(R, qty, active, false), [R, qty, active]);
   const area = +facts.area || R.floor_area_m2;
   const pct = (v: number) => (100 * v) / (s.total || 1);
-  const used = new Set(R.boq.flatMap((r) => (r.sheets ?? "").split(", ")).filter(Boolean));
-  const gaps = R.gaps ?? [];
-  const design = R.name.replace(/_Drawings.*$/, "").replace(/_/g, " ");
+  const name = R.name.replace(/_Drawings.*$/, "").replace(/_R\d+$/, "").replace(/_/g, " ");
+  const focus = hover ?? pin;
+  const all = R.boq.map((_, i) => i);
+
+  // left donut: elements. right donut: materials of the focused element (or the house)
+  const byElement = sumBy((i) => elementOf(R.boq[i].category).id, all, s.kg);
+  const elementSlices: Slice[] = [...ELEMENTS, { id: "other", label: "Other", parts: [] }]
+    .filter((e) => (byElement.get(e.id) ?? 0) > 0)
+    .map((e) => ({ key: e.id, label: e.label, value: byElement.get(e.id)!, color: elementColor(e) }));
+  const scope = focus?.element ? all.filter((i) => matches(R, i, { element: focus.element })) : all;
+  const byFamily = sumBy((i) => familyOf(R.boq[i].material).id, scope, s.kg);
+  const familySlices: Slice[] = FAMILIES.filter((f) => (byFamily.get(f.id) ?? 0) > 0).map((f) => ({
+    key: f.id,
+    label: f.label,
+    value: byFamily.get(f.id)!,
+    color: familyColor(f),
+  }));
+  const elementLabel = (id?: string) => elementSlices.find((x) => x.key === id)?.label;
+  const familyLabel = (id?: string) => FAMILIES.find((f) => f.id === id)?.label;
+  const focusKg = focus ? all.filter((i) => matches(R, i, focus)).reduce((a, i) => a + s.kg[i], 0) : s.total;
+  const pick = (f: Focus) => setPin(sameFocus(pin, f) ? null : f);
 
   const setPile = (v: string) => {
     const n = parseFloat(v);
@@ -40,11 +65,6 @@ export function Results({ report: R }: { report: Report }) {
     setFacts({ ...facts, area: a });
     setQty(withFloorArea(R, qty, +a));
   };
-  const setRowQty = (i: number, v: string) => {
-    const n = parseFloat(v);
-    if (isNaN(n) || n < 0) return;
-    setQty(qty.map((q, j) => (j === i ? n : q)));
-  };
   const downloadCsv = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts)], { type: "text/csv" }));
@@ -54,70 +74,133 @@ export function Results({ report: R }: { report: Report }) {
   };
 
   return (
-    <>
-      {gaps.length > 0 && (
-        <details className="gaps" open={gaps.length <= 3}>
-          <summary>
-            {gaps.length} thing{gaps.length > 1 ? "s" : ""} could not be read from these drawings
-          </summary>
-          <ul>
-            {gaps.map((g, i) => (
-              <li key={i}>
-                <b>{g.lost}</b>: {g.action || "not counted"} <span className="muted">({g.reason})</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+    <article className="sheet">
+      <p className="eyebrow">Embodied carbon report</p>
+      <h1>{name}</h1>
 
-      <div className="summary">
-        <div>
-          <div className="k">Embodied carbon, {R.module}</div>
-          <div className="v big num">
-            {fmt(s.total)}
-            <small>kgCO2e</small>
+      <div className="head">
+        <dl className="facts">
+          <div>
+            <dt>Embodied carbon</dt>
+            <dd>
+              <b className="num">{fmt(s.total)}</b> kgCO₂e
+            </dd>
           </div>
-          <div className="s">{design}</div>
-        </div>
-        <div>
-          <div className="k">Per m² of floor</div>
-          <div className="v num">{area ? fmt(s.total / area) : "–"}</div>
-          <div className="s">
-            {area ? `${fmt(area)} m², ${+facts.area ? "entered" : R.area_source}` : "Floor area not found. Enter it under project facts."}
+          <div>
+            <dt>Intensity</dt>
+            <dd>
+              <b className="num">{area ? fmt(s.total / area) : "–"}</b> kgCO₂e/m²
+            </dd>
           </div>
-        </div>
-        <div>
-          <div className="k">Read from the drawings</div>
-          <div className="v num">{fmt(100 - pct(s.byStatus.assumed))}%</div>
-          <div className="split" aria-hidden>
-            {(["measured", "inferred", "assumed"] as const).map(
-              (k) => s.byStatus[k] > 0 && <span key={k} style={{ flex: `${s.byStatus[k]} 0 0`, background: STATUS_COLOR[k] }} />,
-            )}
+          <div>
+            <dt>Floor area</dt>
+            <dd>
+              <CommitInput value={facts.area} placeholder={fmt(area)} onCommit={setArea} className="inline" label="Floor area in m²" /> m²
+            </dd>
           </div>
-          <div className="s">
-            {fmt(pct(s.byStatus.measured))}% measured · {fmt(pct(s.byStatus.inferred))}% inferred · {fmt(pct(s.byStatus.assumed))}% assumed
+          <div>
+            <dt>Life cycle stages</dt>
+            <dd>{R.module}</dd>
           </div>
-        </div>
-        <div>
-          <div className="k">Saved by swaps</div>
-          <div className="v num" style={{ color: s.saved > 0 ? "var(--color-success)" : undefined }}>
-            {s.saved > 0 ? `−${fmt(s.saved)}` : "0"}
+          <div>
+            <dt>Read from drawings</dt>
+            <dd>
+              <b className="num">{fmt(100 - pct(s.byStatus.assumed))}%</b>
+              <span className="muted"> · {fmt(pct(s.byStatus.assumed))}% assumed</span>
+            </dd>
           </div>
-          <div className="s">{s.saved > 0 ? `${fmt((100 * s.saved) / s.before, 1)}% lower than the drawings` : "Tick a swap below to compare"}</div>
-        </div>
+          {s.saved > 0 && (
+            <div>
+              <dt>Saved by swaps</dt>
+              <dd className="good">
+                <b className="num">−{fmt(s.saved)}</b> kgCO₂e
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Screw pile length</dt>
+            <dd>
+              <CommitInput value={facts.pile} onCommit={setPile} className="inline" label="Screw pile length in m" /> m
+            </dd>
+          </div>
+          <div>
+            <dt>Jurisdiction</dt>
+            <dd>
+              <select className="inline" value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })}>
+                {JURISDICTIONS.map((j) => (
+                  <option key={j} value={j}>
+                    {j || "Not set"}
+                  </option>
+                ))}
+              </select>
+            </dd>
+          </div>
+        </dl>
+        {R.plans[0] && (
+          <figure className="thumb">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={R.plans[0].image} alt={R.plans[0].title} />
+            <figcaption>{R.plans[0].title}</figcaption>
+          </figure>
+        )}
       </div>
 
-      <CarbonMap
-        report={R}
-        kg={s.kg}
-        total={s.total}
-        area={area}
-        hover={hover}
-        pin={pin}
-        onHover={setHover}
-        onPin={setPin}
-        onShowRows={() => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-      />
+      {R.gaps.length > 0 && (
+        <p className="gaps">
+          <b>Not on the drawings:</b>{" "}
+          {R.gaps.map((g, i) => (
+            <span key={i}>
+              {i > 0 && "; "}
+              {g.lost} ({g.action || "not counted"})
+            </span>
+          ))}
+        </p>
+      )}
+
+      <section>
+        <h2>Embodied carbon</h2>
+        <div className="charts">
+          <Donut
+            title="By building element"
+            slices={elementSlices}
+            active={focus?.element}
+            centre={
+              focus?.element
+                ? { value: fmt(focusKg), unit: "kgCO₂e", label: elementLabel(focus.element) }
+                : { value: fmt(s.total), unit: "kgCO₂e" }
+            }
+            onHover={(k) => setHover(k ? { element: k } : null)}
+            onPick={(k) => pick({ element: k })}
+          />
+          <Donut
+            title={focus?.element ? `${elementLabel(focus.element)} by material` : "By material"}
+            slices={familySlices}
+            active={focus?.family}
+            centre={
+              focus?.family
+                ? { value: fmt(focusKg), unit: "kgCO₂e", label: familyLabel(focus.family) }
+                : { value: fmt(scope.reduce((a, i) => a + s.kg[i], 0)), unit: "kgCO₂e", label: elementLabel(focus?.element) }
+            }
+            onHover={(k) => setHover(k ? { element: focus?.element, family: k } : pin ? null : null)}
+            onPick={(k) => pick({ element: focus?.element, family: k })}
+          />
+        </div>
+        <p className="selection">
+          {pin ? (
+            <>
+              Filtered to <b>{[elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ")}</b>
+              <button className="link" onClick={() => setPin(null)}>
+                Clear
+              </button>
+              <button className="link" onClick={() => tableRef.current?.scrollIntoView({ behavior: "smooth" })}>
+                See rows
+              </button>
+            </>
+          ) : (
+            <span className="muted">Click a slice to filter the materials below.</span>
+          )}
+        </p>
+      </section>
 
       <MaterialsTable
         ref={tableRef}
@@ -130,134 +213,97 @@ export function Results({ report: R }: { report: Report }) {
         hover={hover}
         onHover={setHover}
         onClearPin={() => setPin(null)}
-        onQty={setRowQty}
+        onQty={(i, v) => {
+          const n = parseFloat(v);
+          if (!isNaN(n) && n >= 0) setQty(qty.map((q, j) => (j === i ? n : q)));
+        }}
         onReset={() => setQty(R.boq.map((r) => r.qty))}
         onCsv={downloadCsv}
+        filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
       />
 
-      <section className="section cols">
-        <div>
-          <header>
-            <div>
-              <h2>Lower-carbon swaps</h2>
-              <p className="sub">Biggest saving first. Each swap keeps the same thermal or structural job.</p>
-            </div>
-          </header>
-          {R.swaps.length ? (
-            <ul className="swaps">
+      {R.swaps.length > 0 && (
+        <section>
+          <h2>Lower-carbon swaps</h2>
+          <table className="plain">
+            <thead>
+              <tr>
+                <th style={{ width: 32 }} />
+                <th>Swap</th>
+                <th>EPD</th>
+                <th className="r">Saves (kgCO₂e)</th>
+                <th className="r">Of total</th>
+              </tr>
+            </thead>
+            <tbody>
               {R.swaps.map((sw) => (
-                <li key={sw.id}>
-                  <label>
+                <tr key={sw.id} className={active[sw.group] === sw.id ? "picked" : ""}>
+                  <td>
                     <input
                       type="checkbox"
+                      aria-label={sw.label}
                       checked={active[sw.group] === sw.id}
                       onChange={(e) => setActive({ ...active, [sw.group]: e.target.checked ? sw.id : undefined })}
                     />
-                    <span>
-                      {sw.label}
-                      <div className="note">{sw.note}</div>
-                      <div className="note">EPD: {sw.factor}</div>
-                    </span>
-                    <span className="save">−{fmt(sw.saved_kg)} kg</span>
-                  </label>
-                </li>
+                  </td>
+                  <td title={sw.note}>{sw.label}</td>
+                  <td className="muted small">{sw.factor}</td>
+                  <td className="r num">{fmt(sw.saved_kg)}</td>
+                  <td className="r num">{fmt(100 * sw.saved_pct, 1)}%</td>
+                </tr>
               ))}
-            </ul>
-          ) : (
-            <p className="muted">No swaps apply to the materials in this set.</p>
-          )}
-        </div>
-        <div>
-          <header>
-            <div>
-              <h2>Project facts</h2>
-              <p className="sub">Things the drawings don&apos;t say.</p>
-            </div>
-          </header>
-          <div className="facts">
-            <label>
-              Jurisdiction
-              <select value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })}>
-                {JURISDICTIONS.map((j) => (
-                  <option key={j} value={j}>
-                    {j || "Not set"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Floor area for per-m² figures
-              <span className="row">
-                <CommitInput value={facts.area} placeholder={fmt(R.floor_area_m2)} onCommit={setArea} className="field" /> m²
-              </span>
-              <span className="help">Leave empty to use {fmt(R.floor_area_m2)} m² ({R.area_source}).</span>
-            </label>
-            <label>
-              Screw pile length
-              <span className="row">
-                <CommitInput value={facts.pile} onCommit={setPile} className="field" /> m
-              </span>
-              <span className="help">Set by the pile supplier after the soil test. {R.pile_length_m} m is used until you enter it.</span>
-            </label>
-          </div>
-        </div>
-      </section>
+            </tbody>
+          </table>
+        </section>
+      )}
 
-      <section className="section" aria-labelledby="plans-h">
-        <header>
-          <div>
-            <h2 id="plans-h">What was measured</h2>
-            <p className="sub">The outline and walls the quantities came from, drawn over the plan.</p>
-          </div>
-        </header>
-        {R.plans.length ? (
-          <>
+      {R.plans.length > 0 && (
+        <section>
+          <h2>What was measured</h2>
+          {R.plans.length > 1 && (
             <div className="tabs" role="tablist">
               {R.plans.map((p, i) => (
                 <button key={i} role="tab" aria-selected={i === floorTab} onClick={() => setFloorTab(i)}>
-                  {p.floor} floor
+                  {p.floor}
                 </button>
               ))}
             </div>
-            <PlanView plan={R.plans[Math.min(floorTab, R.plans.length - 1)]} setName={R.name} />
-          </>
-        ) : (
-          <p className="muted">No floor plan could be measured in this set, so areas came from the drawing text. See the gap report.</p>
-        )}
-      </section>
+          )}
+          <PlanView plan={R.plans[Math.min(floorTab, R.plans.length - 1)]} setName={R.name} />
+        </section>
+      )}
 
-      <section className="section">
-        <details className="more">
-          <summary>
-            Sheets in this set ({R.sheets.length}, {R.sheets.filter((x) => used.has(x.sheet_no)).length} used for quantities)
-          </summary>
-          <ul className="sheets">
-            {R.sheets.map((x, i) => (
-              <li key={i} className={used.has(x.sheet_no) ? "used" : ""}>
-                <b>{x.sheet_no}</b>
-                {x.title}
-              </li>
-            ))}
-          </ul>
+      <section className="appendix">
+        <details>
+          <summary>Sheets ({R.sheets.length})</summary>
+          <table className="plain compact">
+            <tbody>
+              {R.sheets.map((x, i) => (
+                <tr key={i}>
+                  <td className="code">{x.sheet_no}</td>
+                  <td>{x.title}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </details>
-        <details className="more">
-          <summary>How it was read ({R.notes.length} notes)</summary>
-          <ul className="notes">
+        <details>
+          <summary>Method notes ({R.notes.length})</summary>
+          <ul>
             {R.notes.map((n, i) => (
               <li key={i}>{n}</li>
             ))}
           </ul>
         </details>
-        <details className="more">
+        <details>
           <summary>Not counted ({R.not_counted.length})</summary>
-          <p className="muted" style={{ marginTop: "var(--space-2)" }}>Thin films, unnamed finishes and items with no size on the drawings.</p>
-          <ul className="notes">
+          <ul>
             {R.not_counted.map((n, i) => (
               <li key={i}>{n}</li>
             ))}
           </ul>
         </details>
       </section>
-    </>
+    </article>
   );
 }
