@@ -1,0 +1,9 @@
+.git
+.venv
+**/__pycache__
+data/raw
+data/out
+data/external
+models
+notebooks
+web

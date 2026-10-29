@@ -57,8 +57,9 @@ def test_report_is_cached(tmp_path, monkeypatch):
 client = TestClient(app)
 
 
-def test_page_loads():
-    assert "Embodied carbon" in client.get("/").text
+def test_health():
+    r = client.get("/api/health")
+    assert r.status_code == 200 and r.json()["ok"]
 
 
 def test_unknown_sample_is_refused():

@@ -1,0 +1,90 @@
+// The maths the page does in the browser: edited quantities, swaps, CSV.
+// The engine measures; this only rescales its rows.
+
+import type { ActiveSwaps, Facts, Report, Status } from "./types";
+
+/** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps. */
+export function rowKg(r: Report, qty: number[], active: ActiveSwaps, withSwaps = true): number[] {
+  const swapAfter: Record<number, number> = {};
+  if (withSwaps)
+    for (const s of r.swaps)
+      if (active[s.group] === s.id)
+        for (const [i, kg] of s.rows) swapAfter[i] = kg / r.boq[i].kgco2e;
+  return r.boq.map((row, i) => {
+    const base =
+      row.kg_per_unit != null
+        ? qty[i] * row.kg_per_unit
+        : row.qty
+          ? (row.kgco2e * qty[i]) / row.qty
+          : row.kgco2e;
+    return base * (swapAfter[i] ?? 1);
+  });
+}
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+export function summarize(r: Report, qty: number[], active: ActiveSwaps, byAssembly: boolean) {
+  const kg = rowKg(r, qty, active);
+  const total = sum(kg);
+  const before = sum(rowKg(r, qty, active, false));
+  const cats: Record<string, number> = {};
+  const groups: Record<string, number> = {};
+  const byStatus: Record<Status, number> = { measured: 0, inferred: 0, assumed: 0 };
+  r.boq.forEach((row, i) => {
+    cats[row.category] = (cats[row.category] ?? 0) + kg[i];
+    const g = byAssembly ? `${row.assembly} · ${row.category}` : row.category;
+    groups[g] = (groups[g] ?? 0) + kg[i];
+    byStatus[row.status] = (byStatus[row.status] ?? 0) + kg[i];
+  });
+  const swapped = new Set<number>();
+  for (const s of r.swaps) if (active[s.group] === s.id) s.rows.forEach(([i]) => swapped.add(i));
+  const byValue = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]);
+  return {
+    kg,
+    total,
+    before,
+    saved: Math.max(before - total, 0), // swaps only; edits move both
+    cats: byValue(cats),
+    groups: byValue(groups),
+    byStatus,
+    swapped,
+  };
+}
+
+/** Pile shafts scale with length; cap plates don't. */
+export function withPileLength(r: Report, qty: number[], metres: number): number[] {
+  if (!(metres > 0)) return qty;
+  return r.boq.map((row, i) =>
+    row.material === "steel_pipe" ? (row.qty * metres) / r.pile_length_m : qty[i],
+  );
+}
+
+/** The rough per-m² estimate scales with the floor area. */
+export function withFloorArea(r: Report, qty: number[], area: number): number[] {
+  return r.boq.map((row, i) => (row.material === "benchmark" ? (area > 0 ? area : row.qty) : qty[i]));
+}
+
+export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts): string {
+  const kg = rowKg(r, qty, active);
+  const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const head = ["category", "assembly", "item", "qty", "unit", "material", "kgco2e", "status", "edited", "sheets", "note", "factor"];
+  const lines = [head.join(",")].concat(
+    r.boq.map((row, i) =>
+      [
+        row.category, row.assembly, row.item, qty[i].toFixed(3), row.unit, row.material,
+        kg[i].toFixed(1), row.status,
+        qty[i] !== row.qty ? `yes (drawings: ${row.qty.toFixed(3)})` : "",
+        row.sheets, row.note, row.factor,
+      ].map(cell).join(","),
+    ),
+  );
+  lines.push(
+    "",
+    cell("Project facts"),
+    ["jurisdiction", facts.jurisdiction || "not entered"].map(cell).join(","),
+    ["floor area m2", +facts.area || `${r.floor_area_m2.toFixed(1)} (measured, outside face)`].map(cell).join(","),
+    ["screw pile length m", facts.pile].map(cell).join(","),
+    ["total kgCO2e A1-A3", sum(kg).toFixed(0)].map(cell).join(","),
+  );
+  return lines.join("\n");
+}

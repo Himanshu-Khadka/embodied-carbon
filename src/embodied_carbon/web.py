@@ -1,23 +1,22 @@
-"""Web app: upload a drawing set, see the carbon, try swaps (Phase 4).
+"""Takeoff engine API. The web app in web/ (Node.js) is the front end and
+calls this; nothing here serves pages.
 
 Run from the repo root:
-    uv run uvicorn embodied_carbon.web:app --reload
-then open http://127.0.0.1:8000
+    uv run uvicorn embodied_carbon.web:app --port 8000
+then start the front end (see web/README.md).
 """
 
 import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 
-from embodied_carbon.report import report
+from embodied_carbon.report import VERSION, report
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data/raw"
-PAGE = Path(__file__).with_name("static") / "index.html"
 
-app = FastAPI(title="Embodied carbon takeoff")
+app = FastAPI(title="Embodied carbon takeoff engine")
 
 
 def sample_sets():
@@ -29,9 +28,9 @@ def sample_sets():
     return found
 
 
-@app.get("/")
-def index():
-    return FileResponse(PAGE)
+@app.get("/api/health")
+def health():
+    return {"ok": True, "version": VERSION}
 
 
 @app.get("/api/samples")

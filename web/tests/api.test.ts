@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as sample } from "@/app/api/samples/[name]/route";
+import { GET as samples } from "@/app/api/samples/route";
+import { POST as takeoff } from "@/app/api/takeoff/route";
+
+const params = (name: string) => ({ params: Promise.resolve({ name }) });
+
+function upload(name: string, bytes: string) {
+  const body = new FormData();
+  body.append("file", new File([bytes], name));
+  return new Request("http://app/api/takeoff", { method: "POST", body });
+}
+
+function engineReturns(status: number, json: unknown) {
+  const spy = vi.fn(async (..._args: unknown[]) => Response.json(json, { status }));
+  vi.stubGlobal("fetch", spy);
+  return spy;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("api", () => {
+  it("passes the sample list through from the engine", async () => {
+    vi.stubEnv("ENGINE_URL", "http://engine:8000/");
+    const spy = engineReturns(200, ["AB_ADU_01"]);
+    const res = await samples();
+    expect(await res.json()).toEqual(["AB_ADU_01"]);
+    expect(spy.mock.calls[0][0] as string).toBe("http://engine:8000/api/samples");
+  });
+
+  it("refuses odd sample names without asking the engine", async () => {
+    const spy = engineReturns(200, {});
+    const res = await sample(new Request("http://app"), params("../../etc"));
+    expect(res.status).toBe(404);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("passes engine errors back with their reason", async () => {
+    engineReturns(422, { detail: "could not read this drawing set: X" });
+    const res = await sample(new Request("http://app"), params("AB_ADU_01"));
+    expect(res.status).toBe(422);
+    expect((await res.json()).detail).toContain("could not read");
+  });
+
+  it("says so when the engine is down", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+    const res = await samples();
+    expect(res.status).toBe(502);
+    expect((await res.json()).detail).toContain("not reachable");
+  });
+
+  it("only takes PDFs", async () => {
+    const spy = engineReturns(200, {});
+    expect((await takeoff(upload("x.txt", "hi"))).status).toBe(400);
+    const bad = await takeoff(upload("x.pdf", "not a pdf"));
+    expect(bad.status).toBe(422);
+    expect((await bad.json()).detail).toContain("could not read");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("sends a real PDF to the engine", async () => {
+    const spy = engineReturns(200, { total_kg: 1 });
+    const res = await takeoff(upload("set.pdf", "%PDF-1.7 ..."));
+    expect(res.status).toBe(200);
+    const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/api\/takeoff$/);
+    expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+  });
+});
