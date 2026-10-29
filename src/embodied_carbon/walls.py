@@ -7,6 +7,7 @@ mono-pitch roof) from the roof faces on the roof plan. Net area = gross minus wi
 exterior doors on all floors.
 """
 
+import os
 import re
 import sys
 from collections import Counter
@@ -18,10 +19,12 @@ from shapely.affinity import translate
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
+from embodied_carbon import wallnet
 from embodied_carbon.concrete import PT_TO_MM, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
+from embodied_carbon.wallnet import drawing_segments
 
 WALL_STROKE = 1.42  # cut walls are the heavy black lines on the plans
 BAND_MM = 130  # grows each wall line so the two faces of a wall merge
@@ -56,10 +59,9 @@ def wall_stroke(page):
     return max(heavy)
 
 
-def wall_pieces(page, half_band):
-    """Every cut wall line on a plan, grown into a solid band."""
-    pieces = []
-    stroke = wall_stroke(page)
+def stroke_segments(page, stroke):
+    """Cut wall lines picked by line weight: black lines of the wall stroke."""
+    segments = []
     for drawing in page.get_drawings():
         color = drawing.get("color")
         if (
@@ -68,22 +70,34 @@ def wall_pieces(page, half_band):
             or max(color) > 0.05  # grey lines of the same weight are grid lines
         ):
             continue
-        for item in drawing["items"]:
-            if item[0] == "l":
-                corners = [item[1], item[2]]
-            elif item[0] == "qu":
-                q = item[1]
-                corners = [q.ul, q.ur, q.lr, q.ll, q.ul]
-            elif item[0] == "re":
-                r = item[1]
-                corners = [r.tl, r.tr, r.br, r.bl, r.tl]
-            else:
-                continue
-            for a, b in pairwise(corners):
-                if (a.x, a.y) != (b.x, b.y):
-                    line = LineString([(a.x, a.y), (b.x, b.y)])
-                    pieces.append(line.buffer(half_band, cap_style=2, join_style=2))
-    return pieces
+        segments += drawing_segments(drawing)
+    return segments
+
+
+def wall_segments(page, mm_per_pt=None):
+    """Cut wall lines on a plan. CMHC-style sets (1.42 pt walls) use the
+    line-weight rule; other sets use the trained wall model when it is
+    installed. EC_WALLNET=1 forces the model, EC_WALLNET=0 the rule."""
+    mode = os.environ.get("EC_WALLNET", "auto")
+    try:
+        stroke = wall_stroke(page)
+    except ValueError:
+        stroke = None
+    if mode == "1" or (
+        mode == "auto" and stroke != WALL_STROKE and wallnet.available()
+    ):
+        return wallnet.wall_segments(page, mm_per_pt)
+    if stroke is None:
+        raise ValueError("no heavy wall lines found on the plan")
+    return stroke_segments(page, stroke)
+
+
+def wall_pieces(page, half_band, mm_per_pt=None):
+    """Every cut wall line on a plan, grown into a solid band."""
+    return [
+        LineString([a, b]).buffer(half_band, cap_style=2, join_style=2)
+        for a, b in wall_segments(page, mm_per_pt)
+    ]
 
 
 def close_along_walls(pieces, reach):
@@ -139,7 +153,9 @@ def ortho_hull(walls, step):
 def exterior_outline(page, mm_per_pt):
     """Outside face of the exterior walls, as one polygon in PDF points."""
     half = BAND_MM / mm_per_pt
-    walls = close_along_walls(wall_pieces(page, half), GAP_CLOSE_M * 1000 / mm_per_pt)
+    walls = close_along_walls(
+        wall_pieces(page, half, mm_per_pt), GAP_CLOSE_M * 1000 / mm_per_pt
+    )
     inside = ortho_hull(walls, SCAN_MM / mm_per_pt)
     main = max(getattr(inside, "geoms", [inside]), key=lambda g: g.area)
     outline = Polygon(main.exterior).buffer(-half, join_style=2)

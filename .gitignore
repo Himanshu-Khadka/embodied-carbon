@@ -24,3 +24,8 @@ node_modules/
 
 # Generated outputs that contain CMHC-derived data
 data/out/
+
+# Downloaded datasets (FloorPlanCAD is non-commercial) and labels made from CMHC sets
+data/external/
+# Trained models
+models/
