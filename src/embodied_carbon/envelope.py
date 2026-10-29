@@ -691,6 +691,7 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "material": "concrete",
                 "kgco2e": c["kgco2e"],
                 "status": c.get("status", "measured"),
+                "pages": concrete.get("pages", []),
                 "sheets": ", ".join(
                     n for n in (refs["foundation"], refs["notes"].split(", ")[0]) if n
                 )
@@ -776,41 +777,98 @@ FROST_WALL_M = (0.200, 1.2)  # thickness, height below grade (NBC 9.12.2 frost)
 FOOTING_M = (0.500, 0.150)  # width, depth (NBC 9.15.3 minimums, rounded up)
 
 
-def typical_concrete(walls):
+def foundation_sizes(pdf_path):
+    """Strip footing, foundation wall and slab sizes written in the
+    structural notes (e.g. "190 CMU FOUNDATION WALL ... 200 x 600 STRIP
+    FOOTING ... FOUND AT MIN. 1200mm DEPTH ... 102mm 25 MPa CONCRETE SLAB"),
+    with the page they are on. Missing ones are left out."""
+    found = {}
+    doc = pymupdf.open(pdf_path)
+    for sheet in index_sheets(pdf_path):
+        if not sheet["sheet_no"].startswith("S"):
+            continue
+        text = " ".join(doc[sheet["page"] - 1].get_text().upper().split())
+        page = sheet["page"]
+        m = re.search(
+            r"(\d{3})\s*(?:MM\s*)?X\s*(\d{3})\s*(?:MM\s*)?STRIP FOOTING", text
+        )
+        if m and "footing" not in found:
+            a, b = sorted(int(v) / 1000 for v in m.groups())
+            found["footing"] = ((b, a), page)  # width, depth
+        m = re.search(
+            r"(\d{3})\s*(?:MM\s*)?(CMU|CONCRETE|CONC\.?) FOUNDATION WALL", text
+        )
+        if m and "wall" not in found:
+            found["wall"] = ((int(m.group(1)) / 1000, m.group(2)), page)
+        m = re.search(
+            r"FOUND(?:ED)? AT (?:MIN\.?|MINIMUM)?\s*(\d{3,4})\s*MM DEPTH", text
+        )
+        if m and "depth" not in found:
+            found["depth"] = (int(m.group(1)) / 1000, page)
+        m = re.search(r"(\d{2,3})\s*MM\s*(?:\d{2}\s*MPA\s*)?CONCRETE SLAB", text)
+        if m and "slab" not in found:
+            found["slab"] = (int(m.group(1)) / 1000, page)
+    doc.close()
+    return found
+
+
+def typical_concrete(walls, pdf_path=None):
     """Foundation concrete when there's no readable foundation plan: slab
-    under the ground floor outline, frost wall and footing round it."""
+    under the ground floor outline, foundation wall and footing round it.
+    Sizes written in the structural notes are used when found (inferred);
+    otherwise code minimums (assumed)."""
     from embodied_carbon.concrete import load_factors as concrete_factors
     from embodied_carbon.concrete import match_factor
 
     ground = walls["storeys"][0]
     perimeter = ground["perimeter_m"]
     mixes = concrete_factors()
-    note = "NOT ON DRAWINGS: typical foundation assumed"
+    sizes = foundation_sizes(pdf_path) if pdf_path else {}
+    wall_t, wall_kind = sizes.get("wall", ((FROST_WALL_M[0], "CONCRETE"), None))[0]
+    depth = sizes.get("depth", (FROST_WALL_M[1], None))[0]
+    footing = sizes.get("footing", (FOOTING_M, None))[0]
+    slab_t = sizes.get("slab", (TYPICAL_SLAB_M, None))[0]
+
+    def how(keys):
+        pages = sorted({sizes[k][1] for k in keys if k in sizes})
+        if not pages:
+            return "assumed", "NOT ON DRAWINGS: typical foundation assumed"
+        missing = [k for k in keys if k not in sizes]
+        note = f"sizes from structural notes (page {', '.join(map(str, pages))})"
+        note += " x ground floor outline"
+        if missing:
+            note += f"; {', '.join(missing)} NOT ON DRAWINGS (code minimum)"
+        if wall_kind == "CMU" and "wall" in keys:
+            note += "; CMU wall counted as concrete (approximation)"
+        return ("inferred" if not missing else "assumed"), note
+
+    wall_status, wall_note = how(["wall", "depth", "footing"])
+    slab_status, slab_note = how(["slab"])
     lines = [
         {
-            "element": "Foundation wall + footing (typical)",
-            "plan_area_m2": perimeter * FROST_WALL_M[0],
-            "depth_m": FROST_WALL_M[1],
-            "volume_m3": perimeter
-            * (FROST_WALL_M[0] * FROST_WALL_M[1] + FOOTING_M[0] * FOOTING_M[1]),
+            "element": f"Foundation wall {wall_t * 1000:.0f} mm + footing "
+            f"{footing[0] * 1000:.0f}x{footing[1] * 1000:.0f}",
+            "plan_area_m2": perimeter * wall_t,
+            "depth_m": depth,
+            "volume_m3": perimeter * (wall_t * depth + footing[0] * footing[1]),
             "mix": {"strength_mpa": 25, "air": "yes", "exposure": ""},
-            "status": "assumed",
-            "note": note,
+            "status": wall_status,
+            "note": wall_note,
         },
         {
-            "element": "Slab on grade (typical 100 mm)",
+            "element": f"Slab on grade {slab_t * 1000:.0f} mm",
             "plan_area_m2": ground["floor_area_m2"],
-            "depth_m": TYPICAL_SLAB_M,
-            "volume_m3": ground["floor_area_m2"] * TYPICAL_SLAB_M,
+            "depth_m": slab_t,
+            "volume_m3": ground["floor_area_m2"] * slab_t,
             "mix": {"strength_mpa": 25, "air": "no", "exposure": "N"},
-            "status": "assumed",
-            "note": note,
+            "status": slab_status,
+            "note": slab_note,
         },
     ]
     for line in lines:
         line["factor"] = match_factor(mixes, line["mix"])
         line["kgco2e"] = line["volume_m3"] * float(line["factor"]["gwp_kgco2e_per_m3"])
-    return {"lines": lines}
+    return {"lines": lines, "pages": sorted({v[1] for v in sizes.values()})}
 
 
 SQFT_TO_M2 = 0.09290304
@@ -910,7 +968,14 @@ def envelope_takeoff(pdf_path, engine="rules"):
         default={"lines": [], "window_styles": {}, "door_types": {}, "glazing": None},
     )
     if concrete is None and walls:
-        concrete = typical_concrete(walls)
+        concrete = typical_concrete(walls, pdf_path)
+        if concrete["pages"]:
+            for g in gaps:
+                if g["step"] == "concrete":
+                    g["action"] = (
+                        "estimated from the floor outline with sizes from the "
+                        f"structural notes (page {', '.join(map(str, concrete['pages']))})"
+                    )
     elif concrete is None:
         for g in gaps:
             if g["step"] == "concrete":

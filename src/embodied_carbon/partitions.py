@@ -23,7 +23,7 @@ from embodied_carbon.concrete import PT_TO_MM, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans
 from embodied_carbon.openings import exterior_door_types, read_schedules
 from embodied_carbon.roof import roof_takeoff
-from embodied_carbon.walls import exterior_outline, wall_stroke, wall_takeoff
+from embodied_carbon.walls import BLACK, exterior_outline, wall_stroke, wall_takeoff
 
 INSET_MARGIN_MM = 60  # past the exterior wall's inner face
 MIN_PIECE_MM = 50  # shorter bits are hatching or line joins
@@ -51,7 +51,7 @@ def face_lines(page, inside, mm_per_pt):
         if (
             abs((drawing.get("width") or 0) - stroke) > 0.01
             or not color
-            or max(color) > 0.05
+            or max(color) > BLACK
         ):
             continue
         for item in drawing["items"]:

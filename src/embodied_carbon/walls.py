@@ -30,6 +30,8 @@ WALL_STROKE = 1.42  # cut walls are the heavy black lines on the plans
 BAND_MM = 130  # grows each wall line so the two faces of a wall merge
 GAP_CLOSE_M = 3.0  # bridges openings up to 6 m (garage doors) along a wall
 SCAN_MM = 50  # row/column spacing when tracing the outline
+BLACK = 0.2  # darkest colour channel above this is grey (grid lines); some
+# CAD exports draw "black" as a very dark grey (0.14, 0.12, 0.13)
 
 FLOOR_LEVELS = ("GROUND FLOOR", "T/O F/F SECOND", "T/O F/F THIRD", "T/O F/F FOURTH")
 EAVE_LEVEL = ("U/S ROOF FRAMING",)
@@ -44,7 +46,7 @@ def wall_stroke(page):
     lengths = Counter()
     for drawing in page.get_drawings():
         color = drawing.get("color")
-        if not color or max(color) > 0.05:
+        if not color or max(color) > BLACK:
             continue
         width = round(drawing.get("width") or 0, 2)
         for item in drawing["items"]:
@@ -67,7 +69,7 @@ def stroke_segments(page, stroke):
         if (
             abs((drawing.get("width") or 0) - stroke) > 0.01
             or not color
-            or max(color) > 0.05  # grey lines of the same weight are grid lines
+            or max(color) > BLACK  # grey lines of the same weight are grid lines
         ):
             continue
         segments += drawing_segments(drawing)
@@ -185,9 +187,12 @@ def levels(doc, pdf_path):
     found = {}
     for title in ("ELEVATIONS", "SECTIONS"):
         try:
-            words = doc[find_sheet(pdf_path, title)[0]].get_text("words")
+            page = doc[find_sheet(pdf_path, title)[0]]
         except ValueError:
             continue
+        # word boxes as seen on the sheet (rotated sheets store them sideways)
+        turn = page.rotation_matrix
+        words = [(*(pymupdf.Rect(w[:4]) * turn), w[4]) for w in page.get_text("words")]
         for w in words:
             if re.fullmatch(r"-?\d+\.\d{3}", w[4]):
                 above = sorted(

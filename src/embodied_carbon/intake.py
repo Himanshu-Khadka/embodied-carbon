@@ -96,17 +96,33 @@ def index_sheets(pdf_path):
     return records
 
 
+# Other names offices give the same sheet (CMHC name first).
+SHEET_SYNONYMS = {
+    "OPENINGS SCHEDULE": (
+        "DOOR & WINDOW SCHEDULE",
+        "WINDOW & DOOR SCHEDULE",
+        "DOOR AND WINDOW SCHEDULE",
+        "WINDOW AND DOOR SCHEDULE",
+        "WINDOW SCHEDULE",
+    ),
+    "TYPICAL NOTES": ("GENERAL NOTES",),
+    "ASSEMBLIES SCHEDULE": ("ASSEMBLY SCHEDULE", "ASSEMBLIES"),
+}
+
+
 def find_sheet(pdf_path, title_start, discipline="A"):
     """0-based page index and title of the first sheet of a discipline
     (A = architectural, S = structural) whose title starts with title_start.
 
     Sets without a CMHC-style title block: the page where the words appear
     in the biggest type (a view title is printed larger than notes)."""
-    for sheet in index_sheets(pdf_path):
-        if sheet["sheet_no"].startswith(discipline) and sheet["title"].startswith(
-            title_start
-        ):
-            return sheet["page"] - 1, sheet["title"]
+    for name in (title_start, *SHEET_SYNONYMS.get(title_start, ())):
+        for sheet in index_sheets(pdf_path):
+            title = sheet["title"]
+            # other names may follow a project prefix ("ON Sixplex GENERAL NOTES")
+            hit = title.startswith(name) or (name != title_start and name in title)
+            if sheet["sheet_no"].startswith(discipline) and hit:
+                return sheet["page"] - 1, title
     found = page_with_heading(pdf_path, title_start)
     if found is not None:
         return found, title_start

@@ -16,6 +16,7 @@ import pymupdf
 
 from embodied_carbon.envelope import envelope_takeoff
 from embodied_carbon.floors import split_by_floor
+from embodied_carbon.fonts import readable
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
@@ -72,6 +73,8 @@ def plan_view(doc, page_index, outline_pt, faces_pt):
 
 
 def build_report(pdf_path, engine="rules"):
+    name = Path(pdf_path).stem
+    pdf_path = readable(pdf_path)  # fixes sets whose text reads as gibberish
     r = envelope_takeoff(pdf_path, engine)
     total = r["total_kg"]
     boq, floors = split_by_floor(r["boq"], r["walls"], r["partitions"], r["sheets"])
@@ -113,7 +116,7 @@ def build_report(pdf_path, engine="rules"):
     assumed = sum(row["kgco2e"] for row in r["boq"] if row["status"] == "assumed")
     return {
         "version": VERSION,
-        "name": Path(pdf_path).stem,
+        "name": name,
         # "api" only when the API actually ran (no key or an error: rules + a gap)
         "engine": "api" if r["api"] else "rules",
         "api": r["api"],

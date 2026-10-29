@@ -30,6 +30,7 @@ def page_spans(page):
     """
     spans = []
     seen = set()
+    turn = page.rotation_matrix  # boxes as seen on the sheet, for rotated sheets
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
             for span in line["spans"]:
@@ -38,7 +39,7 @@ def page_spans(page):
                 if text and key not in seen:
                     seen.add(key)
                     bold = "Bold" in span["font"]
-                    spans.append((pymupdf.Rect(span["bbox"]), text, bold))
+                    spans.append((pymupdf.Rect(span["bbox"]) * turn, text, bold))
     return spans
 
 
@@ -60,9 +61,7 @@ def parse_assemblies(pdf_path):
 
     # Bold spans are assembly titles, section headers or note headings.
     # All of them end the assembly above them in the same column.
-    bold = [
-        s for s in spans if s[2] and s[1] not in HEADERS and not TAG.match(s[1])
-    ]
+    bold = [s for s in spans if s[2] and s[1] not in HEADERS and not TAG.match(s[1])]
     tags = [s for s in spans if TAG.match(s[1])]
 
     assemblies = {}
@@ -78,15 +77,9 @@ def parse_assemblies(pdf_path):
         ]
         bottom = min(below, default=page.rect.height)
 
-        in_row = [
-            s
-            for s in spans
-            if rect.y1 < s[0].y0 < bottom and not s[2]
-        ]
+        in_row = [s for s in spans if rect.y1 < s[0].y0 < bottom and not s[2]]
         thicknesses = [s for s in in_row if rect.x0 - 60 < s[0].x0 < rect.x0]
-        materials = [
-            s for s in in_row if rect.x0 + 20 < s[0].x0 < rect.x0 + 250
-        ]
+        materials = [s for s in in_row if rect.x0 + 20 < s[0].x0 < rect.x0 + 250]
         materials.sort(key=lambda s: s[0].y0)
 
         layers = []

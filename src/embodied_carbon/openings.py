@@ -18,7 +18,9 @@ TAG = re.compile(r"^[WD][A-Z]\d{2}$")  # WA01, DB01...
 def text_lines(page):
     """Words grouped into lines: {rounded y: [words left to right]}."""
     lines = {}
+    turn = page.rotation_matrix  # rotated sheets store words sideways
     for w in page.get_text("words"):
+        w = (*(pymupdf.Rect(w[:4]) * turn), *w[4:])
         lines.setdefault(round(w[1]), []).append(w)
     return [sorted(ws, key=lambda w: w[0]) for _, ws in sorted(lines.items())]
 
@@ -82,6 +84,7 @@ def opening_takeoff(pdf_path):
     schedule = read_schedules(schedule_page)
     exterior = exterior_door_types(schedule_page)
     windows, doors, glazing = legends(schedule_page)
+    exterior |= {t for t, desc in doors.items() if desc.startswith("EXTERIOR")}
 
     lines = []
     plans = floor_plans(pdf_path)

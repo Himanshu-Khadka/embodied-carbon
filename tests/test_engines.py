@@ -179,3 +179,21 @@ def test_floors_add_up_to_total(tmp_path, monkeypatch):
     fallback = report_module.report(drawings("AB_Rowhouse_01"), engine="api")
     assert fallback["engine"] == "rules"
     assert any(g["step"] == "api" for g in fallback["gaps"])
+
+
+@pytest.mark.slow
+def test_ontario_set_is_read(tmp_path, monkeypatch):
+    """ON Sixplex: rotated sheets, dark-grey walls, text stored as glyph
+    numbers. Walls, build-ups and windows must come off the drawings."""
+    from pathlib import Path
+
+    pdf = Path(__file__).parents[1] / "data/raw/ON/ON_Sixplex.pdf"
+    if not pdf.exists():
+        pytest.skip("ON Sixplex not in data/raw/ON")
+    monkeypatch.setattr(report_module, "CACHE_DIR", tmp_path)
+    r = report_module.report(str(pdf), use_cache=False)
+    steps = {g["step"] for g in r["gaps"]}
+    assert not steps & {"walls", "assemblies", "openings"}
+    assert {"Main", "Second", "Third"} <= set(r["floors"])
+    measured = sum(b["kgco2e"] for b in r["boq"] if b["status"] == "measured")
+    assert measured > 0.4 * r["total_kg"] > 15000
