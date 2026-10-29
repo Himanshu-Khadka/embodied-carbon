@@ -7,11 +7,13 @@ export function CommitInput({
   onCommit,
   className,
   placeholder,
+  label,
 }: {
   value: string | number;
   onCommit: (v: string) => void;
   className?: string;
   placeholder?: string;
+  label?: string;
 }) {
   return (
     <input
@@ -19,6 +21,7 @@ export function CommitInput({
       defaultValue={value}
       className={className}
       placeholder={placeholder}
+      aria-label={label}
       inputMode="decimal"
       onBlur={(e) => {
         const v = e.target.value.trim();

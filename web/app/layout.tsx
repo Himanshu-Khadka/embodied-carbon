@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Embodied Carbon Takeoff",
-  description: "Read a residential drawing set, get material quantities and A1-A3 embodied carbon.",
+  title: "Carbon Ledger",
+  description: "Upload a residential drawing set. Get material quantities and A1–A3 embodied carbon by part and material.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

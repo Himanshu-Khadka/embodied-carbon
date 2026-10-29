@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Results } from "@/components/Results";
+import { type Stage, Start } from "@/components/Start";
 import type { Report } from "@/lib/types";
+import { uploadPdf } from "@/lib/upload";
+
+const MAX_BYTES = 150 * 1024 * 1024;
 
 export default function Home() {
   const [samples, setSamples] = useState<string[]>([]);
-  const [sample, setSample] = useState("");
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
+  const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [report, setReport] = useState<Report | null>(null);
   const [loads, setLoads] = useState(0); // new key per load resets edits
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch("/api/samples")
@@ -19,67 +22,85 @@ export default function Home() {
       .catch(() => setSamples([]));
   }, []);
 
-  async function load(request: Promise<Response>, label: string) {
-    setStatus(`Reading ${label}…`);
-    setError("");
-    try {
-      const res = await request;
-      const data = await res.json().catch(() => ({ detail: res.statusText }));
-      if (!res.ok) throw new Error(data.detail || res.statusText);
-      setReport(data);
-      setLoads((n) => n + 1);
-      setStatus(data.cached ? "Loaded from cache" : "Read from the drawings");
-    } catch (e) {
-      setStatus("");
+  async function finish(res: Response) {
+    const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
+    if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
+    setReport(data);
+    setLoads((n) => n + 1);
+    setStage({ kind: "idle" });
+    window.scrollTo({ top: 0 });
+  }
+
+  async function analyze(file: File) {
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
       setReport(null);
-      setError(e instanceof Error ? e.message : String(e));
+      return setStage({ kind: "error", message: `${file.name} is not a PDF. Upload the drawing set as one PDF file.` });
+    }
+    if (file.size > MAX_BYTES) {
+      setReport(null);
+      return setStage({ kind: "error", message: "This PDF is over 150 MB. Split the set and upload the architectural and structural sheets." });
+    }
+    setReport(null);
+    const base = { file: file.name, size: file.size };
+    setStage({ kind: "uploading", ...base, fraction: 0 });
+    try {
+      const res = await uploadPdf(file, (fraction) =>
+        setStage(fraction < 1 ? { kind: "uploading", ...base, fraction } : { kind: "reading", ...base, since: Date.now() }),
+      );
+      await finish(res);
+    } catch (e) {
+      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
-  function pickSample(name: string) {
-    setSample(name);
-    if (name) load(fetch(`/api/samples/${encodeURIComponent(name)}`), name);
-  }
-
-  function upload(file: File | undefined) {
-    if (!file) return;
-    const body = new FormData();
-    body.append("file", file);
-    load(fetch("/api/takeoff", { method: "POST", body }), file.name);
+  async function openSample(name: string) {
+    if (!name) return;
+    setReport(null);
+    setStage({ kind: "reading", file: name, size: 0, since: Date.now() });
+    try {
+      await finish(await fetch(`/api/samples/${encodeURIComponent(name)}`));
+    } catch (e) {
+      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    }
   }
 
   return (
     <>
-      <header>
-        <h1>Embodied carbon takeoff</h1>
-        <div className="pick">
-          {samples.length > 0 && (
-            <>
-              <select value={sample} onChange={(e) => pickSample(e.target.value)}>
-                <option value="">Pick a CMHC drawing set…</option>
-                {samples.map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-              <span className="muted">or</span>
-            </>
-          )}
-          <input type="file" accept="application/pdf" onChange={(e) => upload(e.target.files?.[0])} />
-        </div>
-        <span className="muted">{status}</span>
-      </header>
-      <main>
-        {error ? (
-          <p className="error">{error}</p>
-        ) : report ? (
-          <Results key={loads} report={report} />
-        ) : (
-          <p className="empty">
-            Pick a drawing set or upload a vector PDF. A new set takes about 20 seconds; a set seen before opens at
-            once.
-          </p>
+      <div className="topbar">
+        <span className="wordmark">
+          Carbon Ledger
+        </span>
+        {report && <span className="file" title={report.name}>{report.name}</span>}
+        <span className="spacer" />
+        {samples.length > 0 && (
+          <select aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
+            <option value="">Samples</option>
+            {samples.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
         )}
-      </main>
+        {report && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              accept="application/pdf,.pdf"
+              className="sr-only"
+              tabIndex={-1}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) analyze(f);
+              }}
+            />
+            <button className="btn" onClick={() => picker.current?.click()}>
+              New PDF
+            </button>
+          </>
+        )}
+      </div>
+      <main>{report ? <Results key={loads} report={report} /> : <Start stage={stage} onFile={analyze} />}</main>
     </>
   );
 }

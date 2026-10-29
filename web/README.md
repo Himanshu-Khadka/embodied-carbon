@@ -1,7 +1,7 @@
-# Web app (Node.js / Next.js)
+# Web app (Carbon Ledger, Node.js / Next.js)
 
 The front end and public API. It does no PDF work itself: it checks the
-upload, then hands it to the Python takeoff engine (`src/embodied_carbon/web.py`)
+upload, then hands it to the Python engine (`src/embodied_carbon/web.py`)
 over HTTP. All edits, swaps, project facts and the CSV run in the browser.
 
 ## Run locally
