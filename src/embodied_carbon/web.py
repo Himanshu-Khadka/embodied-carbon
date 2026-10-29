@@ -6,17 +6,32 @@ Run from the repo root:
 then start the front end (see web/README.md).
 """
 
+import hmac
+import os
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 
 from embodied_carbon.report import VERSION, report
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data/raw"
 
-app = FastAPI(title="Embodied carbon takeoff engine")
+# When set, every call must carry it in X-Engine-Token (the engine is then
+# safe to run on a public port; only the front end knows the token).
+TOKEN = os.environ.get("ENGINE_TOKEN", "")
+
+app = FastAPI(title="Embodied carbon takeoff engine", docs_url=None, redoc_url=None)
+
+
+@app.middleware("http")
+async def check_token(request: Request, call_next):
+    given = request.headers.get("x-engine-token", "")
+    if TOKEN and not hmac.compare_digest(given.encode(), TOKEN.encode()):
+        return JSONResponse({"detail": "wrong engine token"}, status_code=401)
+    return await call_next(request)
 
 
 def sample_sets():

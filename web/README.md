@@ -27,9 +27,15 @@ npm run typecheck
 
 ## Host
 
-- Both together: `docker compose up --build` from the repo root.
-- Split: front end on any Node host (`npm run build && node .next/standalone/server.js`,
-  or `web/Dockerfile`); engine from `Dockerfile.engine` on a container host. Set
-  `ENGINE_URL` on the front end. Keep the engine private; only the front end calls it.
-- Drawing sets are 20-80 MB, so use a host that allows big uploads and
-  ~60 s+ requests (Render, Railway, Fly.io, a VPS). Vercel's 4.5 MB body limit is too small.
+Live setup (Hostinger):
+
+- Front end: Node.js website on the Business plan, built from this `web/`
+  folder. Env vars: `ENGINE_URL=http://<vps ip>:8710`, `ENGINE_TOKEN=<secret>`.
+- Engine: Docker on the VPS from `deploy/engine.compose.yml`, image
+  `ghcr.io/himanshu-khadka/embodied-carbon-engine` built by
+  `.github/workflows/engine-image.yml` on every push. Same `ENGINE_TOKEN`.
+  The engine refuses any call without the token.
+
+Other options: `docker compose up --build` from the repo root runs both on one
+machine. Drawing sets are 20-80 MB, so avoid hosts with small upload limits
+(Vercel's is 4.5 MB).

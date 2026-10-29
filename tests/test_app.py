@@ -62,6 +62,15 @@ def test_health():
     assert r.status_code == 200 and r.json()["ok"]
 
 
+def test_token_is_checked(monkeypatch):
+    from embodied_carbon import web
+
+    monkeypatch.setattr(web, "TOKEN", "s3cret")
+    assert client.get("/api/health").status_code == 401
+    ok = client.get("/api/health", headers={"X-Engine-Token": "s3cret"})
+    assert ok.status_code == 200
+
+
 def test_unknown_sample_is_refused():
     assert client.get("/api/samples/..%2F..%2Fetc").status_code == 404
 
