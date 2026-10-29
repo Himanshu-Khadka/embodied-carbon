@@ -77,7 +77,8 @@ export interface Report {
   cached?: boolean;
   engine?: Engine;
   floors?: string[]; // storey order for the floor slider
-  api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number };
+  api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
+  by_floor?: Record<string, number>;
 }
 
 // Things the drawings don't give; the user enters them.
