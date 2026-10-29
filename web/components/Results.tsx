@@ -4,15 +4,27 @@ import { useMemo, useRef, useState } from "react";
 import { boqCsv, summarize, withFloorArea, withPileLength } from "@/lib/carbon";
 import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
 import { FAMILIES, familyColor, familyOf } from "@/lib/families";
+import { floorOf, floorStops, WHOLE } from "@/lib/floors";
 import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt } from "@/lib/format";
 import type { ActiveSwaps, Facts, Report } from "@/lib/types";
 import { CommitInput } from "./CommitInput";
 import { Donut, type Slice } from "./Donut";
+import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
 import { PlanView } from "./PlanView";
 
-const JURISDICTIONS = ["", "Alberta", "British Columbia", "Saskatchewan", "Manitoba", "Ontario", "Quebec", "Atlantic Canada", "Territories"];
+const JURISDICTIONS = [
+  "",
+  "Alberta",
+  "British Columbia",
+  "Saskatchewan",
+  "Manitoba",
+  "Ontario",
+  "Quebec",
+  "Atlantic Canada",
+  "Territories",
+];
 
 function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   const out = new Map<string, number>();
@@ -23,25 +35,63 @@ function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
 export function Results({ report: R }: { report: Report }) {
   const [qty, setQty] = useState(() => R.boq.map((r) => r.qty));
   const [active, setActive] = useState<ActiveSwaps>({});
-  const [facts, setFacts] = useState<Facts>({ jurisdiction: "", area: "", pile: R.pile_length_m || 6 });
+  const [facts, setFacts] = useState<Facts>({
+    jurisdiction: "",
+    area: "",
+    pile: R.pile_length_m || 6,
+  });
   const [hover, setHover] = useState<Focus | null>(null);
   const [pin, setPin] = useState<Focus | null>(null);
   const [floorTab, setFloorTab] = useState(0);
+  const [floorIx, setFloorIx] = useState(0); // 0 = whole house
   const tableRef = useRef<HTMLElement>(null);
 
   const s = useMemo(() => summarize(R, qty, active, false), [R, qty, active]);
   const area = +facts.area || R.floor_area_m2;
   const pct = (v: number) => (100 * v) / (s.total || 1);
-  const name = R.name.replace(/_Drawings.*$/, "").replace(/_R\d+$/, "").replace(/_/g, " ");
+  const name = R.name
+    .replace(/_Drawings.*$/, "")
+    .replace(/_R\d+$/, "")
+    .replace(/_/g, " ");
   const focus = hover ?? pin;
   const all = R.boq.map((_, i) => i);
 
-  // left donut: elements. right donut: materials of the focused element (or the house)
-  const byElement = sumBy((i) => elementOf(R.boq[i].category).id, all, s.kg);
-  const elementSlices: Slice[] = [...ELEMENTS, { id: "other", label: "Other", parts: [] }]
-    .filter((e) => (byElement.get(e.id) ?? 0) > 0)
-    .map((e) => ({ key: e.id, label: e.label, value: byElement.get(e.id)!, color: elementColor(e) }));
-  const scope = focus?.element ? all.filter((i) => matches(R, i, { element: focus.element })) : all;
+  // floor slider: whole house, then each storey stacked by element
+  const storeys = floorStops(R);
+  const floorKey = floorIx > 0 ? storeys[floorIx - 1] : undefined;
+  const floorName = floorKey === WHOLE ? "Shared" : floorKey;
+  const rows = floorKey ? all.filter((i) => floorOf(R, i) === floorKey) : all;
+  const allElements = [...ELEMENTS, { id: "other", label: "Other", parts: [] }];
+  const stackOf = (idx: number[]) => {
+    const by = sumBy((i) => elementOf(R.boq[i].category).id, idx, s.kg);
+    return allElements
+      .filter((e) => (by.get(e.id) ?? 0) > 0)
+      .map((e) => ({
+        key: e.id,
+        label: e.label,
+        kg: by.get(e.id)!,
+        color: elementColor(e),
+      }));
+  };
+  const stops: Stop[] = [{ label: "Whole house", kg: s.total, parts: stackOf(all) }].concat(
+    storeys.map((f) => {
+      const idx = all.filter((i) => floorOf(R, i) === f);
+      return {
+        label: f === WHOLE ? "Shared" : f,
+        kg: idx.reduce((a, i) => a + s.kg[i], 0),
+        parts: stackOf(idx),
+      };
+    }),
+  );
+
+  // left donut: elements of the chosen floor. right donut: materials of the focused element (or the floor)
+  const elementSlices: Slice[] = stackOf(rows).map((p) => ({
+    key: p.key,
+    label: p.label,
+    value: p.kg,
+    color: p.color,
+  }));
+  const scope = focus?.element ? rows.filter((i) => matches(R, i, { element: focus.element })) : rows;
   const byFamily = sumBy((i) => familyOf(R.boq[i].material).id, scope, s.kg);
   const familySlices: Slice[] = FAMILIES.filter((f) => (byFamily.get(f.id) ?? 0) > 0).map((f) => ({
     key: f.id,
@@ -49,9 +99,10 @@ export function Results({ report: R }: { report: Report }) {
     value: byFamily.get(f.id)!,
     color: familyColor(f),
   }));
+  const rowsKg = rows.reduce((a, i) => a + s.kg[i], 0);
   const elementLabel = (id?: string) => elementSlices.find((x) => x.key === id)?.label;
   const familyLabel = (id?: string) => FAMILIES.find((f) => f.id === id)?.label;
-  const focusKg = focus ? all.filter((i) => matches(R, i, focus)).reduce((a, i) => a + s.kg[i], 0) : s.total;
+  const focusKg = focus ? rows.filter((i) => matches(R, i, focus)).reduce((a, i) => a + s.kg[i], 0) : rowsKg;
   const pick = (f: Focus) => setPin(sameFocus(pin, f) ? null : f);
 
   const setPile = (v: string) => {
@@ -96,6 +147,13 @@ export function Results({ report: R }: { report: Report }) {
             <dt>Floor area</dt>
             <dd>
               <CommitInput value={facts.area} placeholder={fmt(area)} onCommit={setArea} className="inline" label="Floor area in m²" /> m²
+            </dd>
+          </div>
+          <div>
+            <dt>Read by</dt>
+            <dd>
+              {R.engine === "api" ? "Drawing rules + AI" : "Drawing rules"}
+              {R.api && <span className="muted"> · ${R.api.cost_usd.toFixed(3)}</span>}
             </dd>
           </div>
           <div>
@@ -159,27 +217,49 @@ export function Results({ report: R }: { report: Report }) {
 
       <section>
         <h2>Embodied carbon</h2>
+        <FloorSlider
+          stops={stops}
+          value={floorIx}
+          onChange={(i) => {
+            setFloorIx(i);
+            setPin(null);
+          }}
+          active={focus?.element}
+          onHover={(k) => setHover(k ? { element: k } : null)}
+        />
         <div className="charts">
           <Donut
-            title="By building element"
+            title={floorName ? `${floorName}, by building element` : "By building element"}
             slices={elementSlices}
             active={focus?.element}
             centre={
               focus?.element
-                ? { value: fmt(focusKg), unit: "kgCO₂e", label: elementLabel(focus.element) }
-                : { value: fmt(s.total), unit: "kgCO₂e" }
+                ? {
+                    value: fmt(focusKg),
+                    unit: "kgCO₂e",
+                    label: elementLabel(focus.element),
+                  }
+                : { value: fmt(rowsKg), unit: "kgCO₂e", label: floorName }
             }
             onHover={(k) => setHover(k ? { element: k } : null)}
             onPick={(k) => pick({ element: k })}
           />
           <Donut
-            title={focus?.element ? `${elementLabel(focus.element)} by material` : "By material"}
+            title={focus?.element ? `${elementLabel(focus.element)} by material` : floorName ? `${floorName}, by material` : "By material"}
             slices={familySlices}
             active={focus?.family}
             centre={
               focus?.family
-                ? { value: fmt(focusKg), unit: "kgCO₂e", label: familyLabel(focus.family) }
-                : { value: fmt(scope.reduce((a, i) => a + s.kg[i], 0)), unit: "kgCO₂e", label: elementLabel(focus?.element) }
+                ? {
+                    value: fmt(focusKg),
+                    unit: "kgCO₂e",
+                    label: familyLabel(focus.family),
+                  }
+                : {
+                    value: fmt(scope.reduce((a, i) => a + s.kg[i], 0)),
+                    unit: "kgCO₂e",
+                    label: elementLabel(focus?.element) ?? floorName,
+                  }
             }
             onHover={(k) => setHover(k ? { element: focus?.element, family: k } : pin ? null : null)}
             onPick={(k) => pick({ element: focus?.element, family: k })}
@@ -205,6 +285,7 @@ export function Results({ report: R }: { report: Report }) {
       <MaterialsTable
         ref={tableRef}
         report={R}
+        rows={rows}
         qty={qty}
         kg={s.kg}
         total={s.total}
@@ -219,6 +300,8 @@ export function Results({ report: R }: { report: Report }) {
         }}
         onReset={() => setQty(R.boq.map((r) => r.qty))}
         onCsv={downloadCsv}
+        floor={floorName}
+        onClearFloor={() => setFloorIx(0)}
         filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
       />
 
@@ -243,7 +326,12 @@ export function Results({ report: R }: { report: Report }) {
                       type="checkbox"
                       aria-label={sw.label}
                       checked={active[sw.group] === sw.id}
-                      onChange={(e) => setActive({ ...active, [sw.group]: e.target.checked ? sw.id : undefined })}
+                      onChange={(e) =>
+                        setActive({
+                          ...active,
+                          [sw.group]: e.target.checked ? sw.id : undefined,
+                        })
+                      }
                     />
                   </td>
                   <td title={sw.note}>{sw.label}</td>

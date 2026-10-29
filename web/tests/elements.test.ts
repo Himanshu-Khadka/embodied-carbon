@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { elementOf } from "@/lib/elements";
+import { floorOf, floorStops, sourcesOf } from "@/lib/floors";
 import { matches, sameFocus } from "@/lib/focus";
 import { report as make } from "./fixture";
 
@@ -22,5 +23,31 @@ describe("building elements", () => {
     expect(matches(report, 1, null)).toBe(true);
     expect(sameFocus({ element: "roof" }, { element: "roof" })).toBe(true);
     expect(sameFocus({ element: "roof" }, null)).toBe(false);
+  });
+});
+
+describe("floors and sources", () => {
+  it("guesses a floor when the engine sends none", () => {
+    const r = make();
+    expect(floorOf(r, 0)).toBe("Foundation");
+    r.boq[0].floor = "Main";
+    expect(floorOf(r, 0)).toBe("Main");
+  });
+
+  it("orders slider stops bottom to top with shared rows last", () => {
+    const r = make();
+    r.boq.forEach((row, i) => (row.floor = ["Roof", "Whole building", "Main", "Foundation"][i % 4]));
+    expect(floorStops(r)).toEqual(["Foundation", "Main", "Roof", "Whole building"].filter((f) => r.boq.some((x) => x.floor === f)));
+  });
+
+  it("maps cited sheets to their PDF pages", () => {
+    const r = make();
+    r.sheets = [{ sheet_no: "S201", title: "Foundation plan", page: 7 }];
+    r.boq[0].sheets = "S201";
+    r.boq[0].pages = [7, 9];
+    expect(sourcesOf(r, 0)).toEqual([
+      { sheet: "S201", title: "Foundation plan", page: 7 },
+      { sheet: "", title: "", page: 9 },
+    ]);
   });
 });

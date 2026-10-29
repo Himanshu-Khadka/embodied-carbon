@@ -2,6 +2,7 @@
 // The engine measures; this only rescales its rows.
 
 import { FAMILIES, type Family, familyOf } from "./families";
+import { floorOf } from "./floors";
 import type { ActiveSwaps, Facts, Report, Status } from "./types";
 
 /** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps. */
@@ -68,14 +69,14 @@ export function withFloorArea(r: Report, qty: number[], area: number): number[] 
 export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts): string {
   const kg = rowKg(r, qty, active);
   const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const head = ["category", "assembly", "item", "qty", "unit", "material", "kgco2e", "status", "edited", "sheets", "note", "factor"];
+  const head = ["category", "assembly", "item", "qty", "unit", "material", "kgco2e", "status", "edited", "floor", "sheets", "pdf pages", "source", "note", "factor"];
   const lines = [head.join(",")].concat(
     r.boq.map((row, i) =>
       [
         row.category, row.assembly, row.item, qty[i].toFixed(3), row.unit, row.material,
         kg[i].toFixed(1), row.status,
         qty[i] !== row.qty ? `yes (drawings: ${row.qty.toFixed(3)})` : "",
-        row.sheets, row.note, row.factor,
+        floorOf(r, i), row.sheets, (row.pages ?? []).join(" "), row.source, row.note, row.factor,
       ].map(cell).join(","),
     ),
   );

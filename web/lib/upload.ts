@@ -1,9 +1,11 @@
+import type { Engine } from "./types";
+
 // POST a file with real upload progress (fetch can't report it).
 
-export function uploadPdf(file: File, onProgress: (fraction: number) => void): Promise<Response> {
+export function uploadPdf(file: File, engine: Engine, onProgress: (fraction: number) => void): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/analyze");
+    xhr.open("POST", `/api/analyze?engine=${engine}`);
     xhr.responseType = "text";
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.upload.onload = () => onProgress(1);

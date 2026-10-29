@@ -19,7 +19,9 @@ export async function POST(req: Request) {
   const head = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
   if (head !== "%PDF-") return fail(422, "could not read this drawing set: the file is not a PDF");
 
+  // "rules" reads the drawings with our own code; "api" also asks a model. Anything else means rules.
+  const mode = new URL(req.url).searchParams.get("engine") === "api" ? "api" : "rules";
   const body = new FormData();
   body.append("file", file, file.name);
-  return engine("/api/takeoff", { method: "POST", body }); // engine route name
+  return engine(`/api/takeoff?engine=${mode}`, { method: "POST", body }); // engine route name
 }
