@@ -31,6 +31,14 @@ describe("api", () => {
     expect(spy.mock.calls[0][0] as string).toBe("http://engine:8000/api/samples");
   });
 
+  it("sends the engine token when one is set", async () => {
+    vi.stubEnv("ENGINE_TOKEN", "s3cret");
+    const spy = engineReturns(200, []);
+    await samples();
+    const init = spy.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("X-Engine-Token")).toBe("s3cret");
+  });
+
   it("refuses odd sample names without asking the engine", async () => {
     const spy = engineReturns(200, {});
     const res = await sample(new Request("http://app"), params("../../etc"));

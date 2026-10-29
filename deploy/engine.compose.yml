@@ -1,0 +1,17 @@
+# Takeoff engine on the VPS (Hostinger Docker manager, project "embodied-carbon-engine").
+# Public port 8710, locked by ENGINE_TOKEN; only the Node front end knows it.
+services:
+  engine:
+    image: ghcr.io/himanshu-khadka/embodied-carbon-engine:latest
+    environment:
+      ENGINE_TOKEN: ${ENGINE_TOKEN:?set ENGINE_TOKEN}
+    ports:
+      - "8710:8000"
+    volumes:
+      - engine-cache:/app/data/out
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 3g } # leave room for the other apps on this VPS
+    restart: unless-stopped
+volumes:
+  engine-cache:

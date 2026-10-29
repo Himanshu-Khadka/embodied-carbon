@@ -15,8 +15,11 @@ export function fail(status: number, detail: string): Response {
 export async function engine(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
   try {
+    const headers = new Headers(init.headers);
+    if (process.env.ENGINE_TOKEN) headers.set("X-Engine-Token", process.env.ENGINE_TOKEN);
     res = await fetch(engineUrl() + path, {
       ...init,
+      headers,
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
