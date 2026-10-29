@@ -30,6 +30,7 @@ dev = [
 ]
 ml = [
     "pillow>=13.0.0",
+    "segmentation-models-pytorch>=0.6.0",
     "torch>=2.15.0",
 ]
 

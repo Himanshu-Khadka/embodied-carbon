@@ -76,3 +76,36 @@ def test_untrained_model_predicts_full_size_map():
     prob = wallnet.predict(image, model)
     assert prob.shape == image.shape
     assert ((prob >= 0) & (prob <= 1)).all()
+
+
+def test_augmented_crop_keeps_size_and_walls():
+    pytest.importorskip("PIL")
+    x = np.zeros((600, 700), np.float32)
+    y = np.zeros_like(x)
+    x[300:303, 50:650] = y[300:303, 50:650] = 1
+    for _ in range(20):
+        a, b = wallnet.random_crop(x, y, size=128)
+        assert a.shape == b.shape == (128, 128)
+        assert a.dtype == np.float32
+        assert set(np.unique(b)) <= {0.0, 1.0}
+        assert (a[b > 0] > 0).all()  # every wall pixel still has ink
+
+
+@pytest.mark.parametrize("arch", ["unet16", "resnet34"])
+def test_checkpoint_round_trip(tmp_path, arch):
+    torch = pytest.importorskip("torch")
+    if arch != "unet16":
+        pytest.importorskip("segmentation_models_pytorch")
+    model = wallnet.build_model(arch).eval()
+    path = tmp_path / "m.pt"
+    torch.save({"arch": arch, "state": model.state_dict()}, path)
+    loaded = wallnet.load_model(path)
+    prob = wallnet.predict(np.zeros((530, 700), np.float32), loaded)
+    assert prob.shape == (530, 700)
+
+
+def test_first_models_load_as_unet16(tmp_path):
+    torch = pytest.importorskip("torch")
+    path = tmp_path / "old.pt"
+    torch.save(wallnet.build_model().state_dict(), path)
+    assert wallnet.read_checkpoint(path)[0] == "unet16"

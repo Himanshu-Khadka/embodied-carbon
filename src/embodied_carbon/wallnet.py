@@ -130,9 +130,21 @@ def device():
     return torch.device("cpu")
 
 
-def build_model(base=16):
+ARCHS = ("unet16", "resnet34")
+
+
+def build_model(arch="unet16", pretrained=False, base=16):
+    """unet16: our own small U-Net, starts from random.
+    resnet34: U-Net whose encoder is a ResNet-34 that already learned to see
+    edges and shapes on ImageNet (segmentation-models-pytorch; weights
+    are free for commercial use). pretrained=True downloads those weights."""
     torch = torch_or_none()
     nn = torch.nn
+    if arch != "unet16":
+        import segmentation_models_pytorch as smp
+
+        weights = "imagenet" if pretrained else None
+        return smp.Unet(arch, encoder_weights=weights, in_channels=1, classes=1)
 
     def block(i, o):
         return nn.Sequential(
@@ -172,20 +184,28 @@ def build_model(base=16):
     return UNet()
 
 
+def read_checkpoint(path):
+    """(arch, weights). First models were saved as bare unet16 weights."""
+    saved = torch_or_none().load(path, map_location="cpu")
+    if "state" in saved:
+        return saved["arch"], saved["state"]
+    return "unet16", saved
+
+
 @cache
 def load_model(path=MODEL_PATH):
-    torch = torch_or_none()
-    model = build_model()
-    model.load_state_dict(torch.load(path, map_location="cpu"))
+    arch, state = read_checkpoint(path)
+    model = build_model(arch)
+    model.load_state_dict(state)
     return model.to(device()).eval()
 
 
 def predict(image, model=None):
-    """Wall probability per pixel, in overlapping tiles (sizes divisible by 8)."""
+    """Wall probability per pixel, in overlapping tiles (sizes divisible by 32)."""
     torch = torch_or_none()
     model = model or load_model()
     h, w = image.shape
-    H, W = max(TILE, -(-h // 8) * 8), max(TILE, -(-w // 8) * 8)
+    H, W = max(TILE, -(-h // 32) * 32), max(TILE, -(-w // 32) * 32)
     padded = np.zeros((H, W), np.float32)
     padded[:h, :w] = image
     total = np.zeros((H, W), np.float32)
@@ -234,22 +254,61 @@ def read_pair(img, mask):
     return x, y.astype(np.float32)
 
 
-def random_crop(x, y, size=CROP):
+def grow(a, px):
+    """Thicken lines: max over a (2px+1) square, without scipy."""
+    out = a.copy()
+    for dy in range(-px, px + 1):
+        for dx in range(-px, px + 1):
+            out = np.maximum(out, np.roll(np.roll(a, dy, 0), dx, 1))
+    return out
+
+
+def restyle(x, y):
+    """Make a crop look like another office drew it: thicker or thinner
+    pens, lighter ink, specks. Walls stay walls, so the model learns the
+    shape of a wall, not CMHC's line weight."""
+    if random.random() < 0.3:
+        x, y = grow(x, 1), grow(y, 1)
+    if random.random() < 0.5:
+        x = x * random.uniform(0.35, 1.0)  # grey or faint lines
+    if random.random() < 0.3:
+        specks = np.random.random(x.shape) < random.uniform(0.0005, 0.005)
+        x = np.maximum(x, specks * random.uniform(0.3, 1.0))  # scan dust
+    return x.astype(np.float32), y
+
+
+def random_crop(x, y, size=CROP, augment=True):
+    """A random square crop. With augment, the crop is also taken at a
+    random drawing scale (0.6x to 1.6x), turned, flipped and restyled."""
+    from PIL import Image
+
+    scale = random.uniform(0.6, 1.6) if augment else 1.0
+    take = max(32, round(size * scale))
     h, w = x.shape
-    if h < size or w < size:
-        ph, pw = max(0, size - h), max(0, size - w)
+    if h < take or w < take:
+        ph, pw = max(0, take - h), max(0, take - w)
         x, y = np.pad(x, ((0, ph), (0, pw))), np.pad(y, ((0, ph), (0, pw)))
         h, w = x.shape
     # most of a sheet is blank paper: prefer crops that hold some wall
     for _ in range(10):
-        r, c = random.randint(0, h - size), random.randint(0, w - size)
-        if y[r : r + size, c : c + size].any():
+        r, c = random.randint(0, h - take), random.randint(0, w - take)
+        if y[r : r + take, c : c + take].any():
             break
-    x, y = x[r : r + size, c : c + size], y[r : r + size, c : c + size]
+    x, y = x[r : r + take, c : c + take], y[r : r + take, c : c + take]
+    if take != size:
+        # max-pooling style shrink keeps 1 px lines visible
+        resample = Image.Resampling.BOX if take > size else Image.Resampling.BILINEAR
+        x = np.asarray(Image.fromarray(x).resize((size, size), resample))
+        y = np.asarray(Image.fromarray(y).resize((size, size), resample))
+        if take > size:
+            x = np.clip(x * take / size, 0, 1)  # BOX averages thin lines away
+        y = (y > 0.25).astype(np.float32)
     k = random.randint(0, 3)
     x, y = np.rot90(x, k), np.rot90(y, k)
     if random.random() < 0.5:
         x, y = x[:, ::-1], y[:, ::-1]
+    if augment:
+        x, y = restyle(np.ascontiguousarray(x), np.ascontiguousarray(y))
     return np.ascontiguousarray(x), np.ascontiguousarray(y)
 
 
@@ -259,7 +318,16 @@ def iou(prob, mask):
     return (p & mask).sum() / union if union else 1.0
 
 
-def train(folders, out, epochs=20, init=None, batch=8, lr=1e-3, crops_per_image=4):
+def train(
+    folders,
+    out,
+    epochs=20,
+    init=None,
+    batch=8,
+    lr=1e-3,
+    crops_per_image=4,
+    arch="unet16",
+):
     torch = torch_or_none()
     if torch is None:
         sys.exit("torch is not installed: run `uv sync --group ml` first")
@@ -273,28 +341,52 @@ def train(folders, out, epochs=20, init=None, batch=8, lr=1e-3, crops_per_image=
     print(f"{len(data)} training images, {len(val)} held back to check")
 
     dev = device()
-    model = build_model()
-    if init:
-        model.load_state_dict(torch.load(init, map_location="cpu"))
+    if init:  # fine-tuning: keep the architecture of the model we start from
+        arch, state = read_checkpoint(init)
+        model = build_model(arch)
+        model.load_state_dict(state)
+    else:
+        model = build_model(arch, pretrained=True)
+    print(
+        f"model: {arch}, {sum(p.numel() for p in model.parameters()) / 1e6:.1f} M weights"
+    )
     model.to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, epochs)
     bce = torch.nn.BCEWithLogitsLoss(pos_weight=torch.tensor(5.0, device=dev))
-    cache_ = {}  # decoded images stay in memory after the first epoch
+    # Small sets (CMHC) stay decoded in memory; big ones (FloorPlanCAD) are
+    # read from disk each epoch so they fit in a laptop's or Colab's RAM.
+    keep = len(data) + len(val) <= 300
+    cache_ = {}
 
     def load(pair):
+        if not keep:
+            return read_pair(*pair)
         if pair not in cache_:
             cache_[pair] = read_pair(*pair)
         return cache_[pair]
 
+    def batches():
+        """Each image is read once per epoch and cut into several crops."""
+        order = random.sample(data, len(data))
+        crops = []
+        for pair in order:
+            x, y = load(pair)
+            crops += [random_crop(x, y) for _ in range(crops_per_image)]
+            while len(crops) >= batch * 4:  # mix crops from several images
+                random.shuffle(crops)
+                yield crops[:batch]
+                crops = crops[batch:]
+        random.shuffle(crops)
+        for i in range(0, len(crops), batch):
+            yield crops[i : i + batch]
+
     best = -1.0
     for epoch in range(epochs):
         model.train()
-        jobs = [p for p in data for _ in range(crops_per_image)]
-        random.shuffle(jobs)
         losses = []
-        for i in range(0, len(jobs), batch):
-            xs, ys = zip(*(random_crop(*load(p)) for p in jobs[i : i + batch]))
+        for chunk in batches():
+            xs, ys = zip(*chunk)
             x = torch.from_numpy(np.stack(xs)[:, None]).to(dev)
             y = torch.from_numpy(np.stack(ys)[:, None]).to(dev)
             logits = model(x)
@@ -314,7 +406,7 @@ def train(folders, out, epochs=20, init=None, batch=8, lr=1e-3, crops_per_image=
         if score > best:
             best = score
             Path(out).parent.mkdir(parents=True, exist_ok=True)
-            torch.save(model.state_dict(), out)
+            torch.save({"arch": arch, "state": model.state_dict()}, out)
     print(f"saved best model (wall IoU {best:.3f}) to {out}")
 
 
@@ -387,6 +479,10 @@ if __name__ == "__main__":
     t.add_argument("--init", help="start from this model (fine-tuning)")
     t.add_argument("--epochs", type=int, default=20)
     t.add_argument("--lr", type=float, default=1e-3)
+    t.add_argument("--batch", type=int, default=8)
+    t.add_argument(
+        "--arch", choices=ARCHS, default="unet16", help="ignored with --init"
+    )
     t.add_argument(
         "--crops", type=int, default=4, help="random crops per image per epoch"
     )
@@ -403,7 +499,9 @@ if __name__ == "__main__":
             args.epochs,
             args.init,
             lr=args.lr,
+            batch=args.batch,
             crops_per_image=args.crops,
+            arch=args.arch,
         )
     elif args.cmd == "show":
         show(args.pdf, args.page, args.out)
