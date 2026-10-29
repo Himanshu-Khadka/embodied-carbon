@@ -1,0 +1,181 @@
+"""Per-floor split, page refs and the rules/api engine switch."""
+
+import pytest
+from conftest import drawings
+from fastapi.testclient import TestClient
+
+from embodied_carbon import api, envelope
+from embodied_carbon import report as report_module
+from embodied_carbon.floors import split_by_floor, storey_name
+from embodied_carbon.web import app
+
+client = TestClient(app)
+
+WALLS = {
+    "storeys": [
+        {
+            "floor": "MAIN",
+            "gross_area_m2": 60.0,
+            "floor_area_m2": 80.0,
+            "page_index": 10,
+        },
+        {
+            "floor": "SECOND",
+            "gross_area_m2": 30.0,
+            "floor_area_m2": 70.0,
+            "page_index": 11,
+        },
+    ],
+    "above_eaves_m2": 10.0,
+}
+SHEETS = [{"sheet_no": "A003", "page": 3}, {"sheet_no": "A101", "page": 11}]
+
+
+def row(category, qty=100.0, kg=1000.0, sheets="A003, A101"):
+    return {
+        "category": category,
+        "item": category,
+        "qty": qty,
+        "kgco2e": kg,
+        "status": "measured",
+        "sheets": sheets,
+    }
+
+
+def test_storey_names():
+    assert storey_name("GROUND") == storey_name("MAIN") == "Main"
+    assert storey_name("SECOND") == "Second"
+
+
+def test_walls_split_by_wall_area_and_keep_total():
+    rows, order = split_by_floor([row("Exterior walls")], WALLS, None, SHEETS)
+    assert [r["floor"] for r in rows] == ["Main", "Second"]
+    assert [r["kgco2e"] for r in rows] == pytest.approx([600.0, 400.0])
+    assert sum(r["qty"] for r in rows) == pytest.approx(100.0)
+    assert rows[0]["pages"] == [3, 11] and rows[1]["pages"] == [3, 12]
+    assert "page 12" in rows[1]["source"]
+    assert order == ["Main", "Second"]
+
+
+def test_other_rows_get_one_floor_with_pages_and_source():
+    boq = [row("Concrete"), row("Roof"), row("Windows and doors", sheets="")]
+    rows, order = split_by_floor(boq, WALLS, None, SHEETS)
+    assert [r["floor"] for r in rows] == ["Foundation", "Roof", "Whole building"]
+    assert rows[0]["pages"] == [3, 11] and rows[2]["pages"] == []
+    assert all(r["source"] for r in rows)
+    assert order == ["Foundation", "Roof", "Whole building"]
+
+
+def test_no_walls_measured_still_splits():
+    rows, _ = split_by_floor([row("Exterior walls")], None, None, SHEETS)
+    assert rows[0]["floor"] == "Whole building"
+
+
+def test_bad_engine_is_refused():
+    r = client.post("/api/takeoff?engine=gpt", files={"file": ("x.pdf", b"%PDF-1.4")})
+    assert r.status_code == 400
+
+
+def test_api_without_key_falls_back(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    gaps = []
+    assert envelope.use_api("x.pdf", {}, gaps, []) is None
+    assert gaps[0]["step"] == "api" and "rules" in gaps[0]["action"]
+
+
+def schedule_pdf(path):
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page()
+    doc.new_page()
+    doc.new_page()
+    doc.new_page().insert_text((50, 50), "W9  WALL TYPE 9:  2x4 studs @ 400 o.c.")
+    doc.save(path)
+    return str(path)
+
+
+def api_answer(key, material):
+    return {
+        "assemblies": [
+            {
+                "tag": "w9",
+                "title": "WALL TYPE 9",
+                "page": 4,
+                "layers": [{"thickness_mm": 89, "material": material, "key": key}],
+            }
+        ],
+        "layer_keys": [{"text": "ODD FOAM", "key": key}],
+        "floor_area_m2": 120.0,
+        "floor_area_page": 2,
+        "storeys": 2,
+        "usage": {"model": "m", "input_tokens": 1, "output_tokens": 1, "cost_usd": 0},
+    }
+
+
+def test_api_answer_fills_missing_build_up(monkeypatch, tmp_path):
+    pdf = schedule_pdf(tmp_path / "x.pdf")
+    key = min(envelope.KEY_PART)
+    answer = api_answer(key, "2X4 STUDS @ 400 O.C.")
+    monkeypatch.setattr(api, "available", lambda: True)
+    monkeypatch.setattr(api, "read_set", lambda *a, **k: answer)
+    monkeypatch.setattr(envelope, "index_sheets", lambda p: [])
+    assemblies = {
+        "W1": {"title": "W1", "layers": [{"thickness_mm": 50, "material": "ODD FOAM"}]}
+    }
+    notes, gaps = [], []
+    assert envelope.use_api(pdf, assemblies, gaps, notes) is answer
+    assert gaps == []
+    assert assemblies["W9"]["api_page"] == 4
+    assert assemblies["W9"]["layers"][0]["api_key"] == key
+    assert assemblies["W1"]["layers"][0]["api_key"] == key
+    assert "page 4" in notes[0]
+
+
+def test_api_answer_not_on_page_is_left_out(monkeypatch, tmp_path):
+    pdf = schedule_pdf(tmp_path / "x.pdf")
+    answer = api_answer(min(envelope.KEY_PART), "150 MM SPRAY FOAM")
+    monkeypatch.setattr(api, "available", lambda: True)
+    monkeypatch.setattr(api, "read_set", lambda *a, **k: answer)
+    monkeypatch.setattr(envelope, "index_sheets", lambda p: [])
+    assemblies, gaps = {}, []
+    envelope.use_api(pdf, assemblies, gaps, [])
+    assert "W9" not in assemblies
+    assert "not found on page 4" in gaps[0]["reason"]
+
+
+def test_api_error_falls_back(monkeypatch, tmp_path):
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF")
+
+    def boom(*a, **k):
+        raise RuntimeError("rate limited")
+
+    monkeypatch.setattr(api, "available", lambda: True)
+    monkeypatch.setattr(api, "read_set", boom)
+    monkeypatch.setattr(envelope, "index_sheets", lambda p: [])
+    gaps = []
+    assert envelope.use_api(str(pdf), {}, gaps, []) is None
+    assert "rate limited" in gaps[0]["reason"]
+
+
+def test_schema_keys_are_enums():
+    s = api.schema(["a", "none"])
+    layer = s["properties"]["assemblies"]["items"]["properties"]["layers"]["items"]
+    assert layer["properties"]["key"]["enum"] == ["a", "none"]
+
+
+@pytest.mark.slow
+def test_floors_add_up_to_total(tmp_path, monkeypatch):
+    monkeypatch.setattr(report_module, "CACHE_DIR", tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    r = report_module.report(drawings("AB_Rowhouse_01"), use_cache=False)
+    assert r["engine"] == "rules" and r["api"] is None
+    assert sum(r["by_floor"].values()) == pytest.approx(r["total_kg"], rel=1e-6)
+    assert {"Foundation", "Main", "Second", "Roof"} <= set(r["floors"])
+    for b in r["boq"]:
+        assert b["floor"] in r["floors"] and b["source"], b["item"]
+    assert any(b["pages"] for b in r["boq"])
+    fallback = report_module.report(drawings("AB_Rowhouse_01"), engine="api")
+    assert fallback["engine"] == "rules"
+    assert any(g["step"] == "api" for g in fallback["gaps"])

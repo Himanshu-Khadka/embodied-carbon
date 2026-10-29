@@ -53,23 +53,36 @@ def samples():
     return sorted(sample_sets())
 
 
+ENGINES = ("rules", "api")
+
+
+def check_engine(engine):
+    if engine not in ENGINES:
+        raise HTTPException(400, f"engine must be one of {', '.join(ENGINES)}")
+
+
 @app.get("/api/samples/{name}")
-def sample(name: str):
+def sample(name: str, engine: str = "rules"):
+    check_engine(engine)
     path = sample_sets().get(name)
     if path is None:  # only files we listed, never a path from the browser
         raise HTTPException(404, f"no drawing set called {name}")
-    return report(path)
+    return report(path, engine=engine)
 
 
 @app.post("/api/takeoff")
-def takeoff(file: UploadFile):
+def takeoff(file: UploadFile, engine: str = "rules"):
+    """engine=rules: vector rules (+ wall model if installed). engine=api:
+    the same, plus Claude reads schedules the rules can't (needs
+    ANTHROPIC_API_KEY; without it the report says so and uses rules)."""
+    check_engine(engine)
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "upload a PDF drawing set")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / Path(file.filename).name
         path.write_bytes(file.file.read())
         try:
-            return report(path) | {"name": path.stem}
+            return report(path, engine=engine) | {"name": path.stem}
         except Exception as e:  # shown to the user as the reason
             raise HTTPException(
                 422, f"could not read this drawing set: {type(e).__name__}: {e}"

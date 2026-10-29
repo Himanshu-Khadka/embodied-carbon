@@ -159,6 +159,9 @@ def exterior_outline(page, mm_per_pt):
     inside = ortho_hull(walls, SCAN_MM / mm_per_pt)
     main = max(getattr(inside, "geoms", [inside]), key=lambda g: g.area)
     outline = Polygon(main.exterior).buffer(-half, join_style=2)
+    # a thin neck (e.g. a stray line hugging the house) can split the shrunk
+    # outline; the house is the biggest piece
+    outline = max(getattr(outline, "geoms", [outline]), key=lambda g: g.area)
     return outline.simplify(100 / mm_per_pt)
 
 

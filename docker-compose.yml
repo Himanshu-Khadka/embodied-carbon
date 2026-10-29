@@ -2,6 +2,8 @@
 services:
   engine:
     build: { context: ., dockerfile: Dockerfile.engine }
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-} # optional, for engine=api
     volumes:
       - ./data/raw:/app/data/raw:ro # CMHC sample sets, if you have them (never baked into the image)
       - engine-cache:/app/data/out

@@ -9,6 +9,7 @@ and spacing, plates, opening columns and headers, joists, blocking).
 """
 
 import csv
+import hashlib
 import math
 import re
 import sys
@@ -140,6 +141,97 @@ def classify(layer_text):
         if any(k in layer_text for k in keywords):
             return material, part
     return None, None
+
+
+# Material keys the API may pick, with the part of the layer that is solid.
+KEY_PART = {}
+for _, _material, _part in RULES:
+    if _material and _material != "concrete":
+        KEY_PART.setdefault(_material, _part)
+
+
+def use_api(pdf_path, assemblies, gaps, notes):
+    """engine=api: Claude fills build-ups and material names the rules
+    can't read. Returns its answer (with token usage), or None."""
+    from embodied_carbon import api
+
+    def gap(reason):
+        gaps.append(
+            {
+                "step": "api",
+                "lost": "API reading of schedules",
+                "reason": reason,
+                "action": "rules engine used",
+            }
+        )
+
+    if not api.available():
+        gap("no ANTHROPIC_API_KEY on the engine")
+        return None
+    unmatched = sorted(
+        {
+            layer["material"]
+            for a in assemblies.values()
+            for layer in a["layers"]
+            if classify(layer["material"].upper())[0] is None
+            and "PLACE" not in layer["material"].upper()
+        }
+    )
+    digest = hashlib.sha256(Path(pdf_path).read_bytes()).hexdigest()
+    try:
+        ai = api.read_set(
+            pdf_path,
+            index_sheets(pdf_path),
+            unmatched,
+            [*sorted(KEY_PART), "none"],
+            digest,
+        )
+    except Exception as e:  # noqa: BLE001 - any API failure falls back to rules
+        gap(f"{type(e).__name__}: {e}")
+        return None
+    keys = {k["text"]: k["key"] for k in ai["layer_keys"]}
+    for a in assemblies.values():
+        for layer in a["layers"]:
+            if keys.get(layer["material"]) in KEY_PART:
+                layer["api_key"] = keys[layer["material"]]
+    for a in ai["assemblies"]:
+        tag = a["tag"].strip().upper()
+        if not tag or tag in assemblies or not a["layers"]:
+            continue
+        # keep only what is really printed on the page the model names
+        layers = [
+            layer
+            for layer in a["layers"]
+            if api.on_page(pdf_path, a["page"], layer["material"])
+        ]
+        dropped = len(a["layers"]) - len(layers)
+        if not api.on_page(pdf_path, a["page"], tag):
+            layers, dropped = [], len(a["layers"])
+        if dropped:
+            gaps.append(
+                {
+                    "step": "api",
+                    "lost": f"{dropped} layer(s) of build-up {tag}",
+                    "reason": f"API answer not found on page {a['page']}",
+                    "action": "left out, not guessed",
+                }
+            )
+        if not layers:
+            continue
+        assemblies[tag] = {
+            "title": a["title"],
+            "api_page": a["page"],
+            "layers": [
+                {
+                    "thickness_mm": layer["thickness_mm"],
+                    "material": layer["material"],
+                    "api_key": layer["key"],
+                }
+                for layer in layers
+            ],
+        }
+        notes.append(f"Build-up {tag} read by API from page {a['page']}, checked")
+    return ai
 
 
 def find(pattern, text, source, notes, default):
@@ -343,6 +435,12 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
     for layer in assembly["layers"]:
         text = layer["material"].upper()
         material, part = classify(text)
+        by_api = []
+        if material is None and layer.get("api_key") in KEY_PART:
+            material, part = layer["api_key"], KEY_PART[layer["api_key"]]
+            by_api.append("material matched by API")
+        if assembly.get("api_page"):
+            by_api.insert(0, f"read by API from page {assembly['api_page']}")
         area = ceiling_m2 if below_truss and ceiling_m2 else area_m2
         if "ROOF TRUSS" in text:
             below_truss = True
@@ -353,6 +451,8 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
             note = "NOT ON DRAWINGS: typical code build-up" + (
                 f"; {note}" if note else ""
             )
+        if by_api:
+            note = "; ".join(by_api + ([note] if note else []))
         thickness = layer["thickness_mm"]
         if part in ("framing", "joists"):
             thickness = thickness or frame["depth"]
@@ -400,6 +500,7 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
                 "qty": volume if qty is None else qty,
                 "note": note,
                 "part": part,
+                "api_page": assembly.get("api_page"),
             }
         )
     return lines
@@ -542,6 +643,8 @@ def status(note, part=None):
     sizes and spacings; assumed: a value NOT ON DRAWINGS was needed."""
     if any(a in note for a in ASSUMED):
         return "assumed"
+    if "by API" in note:
+        return "inferred"
     return "inferred" if part in INFERRED_PARTS else "measured"
 
 
@@ -573,6 +676,7 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "note": note,
                 "factor": source(factors[line["material"]]),
                 "factor_key": line["material"],
+                "pages": [line["api_page"]] if line.get("api_page") else [],
             }
         )
     for c in concrete["lines"] if concrete else []:
@@ -783,7 +887,7 @@ def attempt(gaps, step, fn, *args, default=None):
         return default
 
 
-def envelope_takeoff(pdf_path):
+def envelope_takeoff(pdf_path, engine="rules"):
     doc = pymupdf.open(pdf_path)
     gaps = []
     notes = []
@@ -815,6 +919,7 @@ def envelope_takeoff(pdf_path):
     concrete_kg = beam["kgco2e"] + slab["kgco2e"] if concrete else 0.0
 
     have_table = bool(assemblies)
+    ai = use_api(pdf_path, assemblies, gaps, notes) if engine == "api" else None
 
     def layers_of(tag, what):
         """The A003 recipe for a tag; a typical build-up (and a gap) when the
@@ -967,6 +1072,9 @@ def envelope_takeoff(pdf_path):
         # Last resort: no plan could be measured. Floor area from the
         # drawings' text gives a rough estimate of the frame and envelope.
         found = text_floor_area(pymupdf.open(pdf_path))
+        if not found and ai and ai["floor_area_m2"] > 0:
+            found = (ai["floor_area_m2"], ai["floor_area_page"] or None)
+            notes.append("Floor area read by API")
         floor_area, page = found or (0.0, None)
         rows += benchmark_rows(rows, floor_area, page)
         if page:
@@ -997,6 +1105,7 @@ def envelope_takeoff(pdf_path):
         "sheets": index_sheets(pdf_path),
         "concrete_kg": concrete_kg,
         "steel": steel["carbon"] if steel else {},
+        "api": ai["usage"] if ai else None,
     }
 
 

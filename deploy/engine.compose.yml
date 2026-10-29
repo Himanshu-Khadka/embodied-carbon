@@ -5,6 +5,8 @@ services:
     image: ghcr.io/himanshu-khadka/embodied-carbon-engine:latest
     environment:
       ENGINE_TOKEN: ${ENGINE_TOKEN:?set ENGINE_TOKEN}
+      # optional: turns on engine=api (Claude reads schedules). Leave unset for rules only.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
       - "8710:8000"
     volumes:

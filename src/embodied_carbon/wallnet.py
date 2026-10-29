@@ -18,6 +18,7 @@ import argparse
 import os
 import random
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
@@ -366,13 +367,20 @@ def train(
             cache_[pair] = read_pair(*pair)
         return cache_[pair]
 
+    def cut(pair):
+        x, y = load(pair)
+        return [random_crop(x, y) for _ in range(crops_per_image)]
+
+    pool = ThreadPoolExecutor(max(2, min(8, os.cpu_count() or 2)))
+
     def batches():
-        """Each image is read once per epoch and cut into several crops."""
+        """Each image is read once per epoch and cut into several crops;
+        a few threads read and cut images side by side."""
         order = random.sample(data, len(data))
         crops = []
-        for pair in order:
-            x, y = load(pair)
-            crops += [random_crop(x, y) for _ in range(crops_per_image)]
+        for start in range(0, len(order), 16):
+            for found in pool.map(cut, order[start : start + 16]):
+                crops += found
             while len(crops) >= batch * 4:  # mix crops from several images
                 random.shuffle(crops)
                 yield crops[:batch]
@@ -381,6 +389,8 @@ def train(
         for i in range(0, len(crops), batch):
             yield crops[i : i + batch]
 
+    fast = dev.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=fast)
     best = -1.0
     for epoch in range(epochs):
         model.train()
@@ -389,13 +399,15 @@ def train(
             xs, ys = zip(*chunk)
             x = torch.from_numpy(np.stack(xs)[:, None]).to(dev)
             y = torch.from_numpy(np.stack(ys)[:, None]).to(dev)
-            logits = model(x)
+            with torch.autocast("cuda", enabled=fast):  # half precision on GPUs
+                logits = model(x).float()
             p = torch.sigmoid(logits)
             dice = 1 - (2 * (p * y).sum() + 1) / (p.sum() + y.sum() + 1)
             loss = bce(logits, y) + dice
             opt.zero_grad()
-            loss.backward()
-            opt.step()
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
             losses.append(loss.item())
         sched.step()
         model.eval()

@@ -15,11 +15,12 @@ from pathlib import Path
 import pymupdf
 
 from embodied_carbon.envelope import envelope_takeoff
+from embodied_carbon.floors import split_by_floor
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 8  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 9  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -70,9 +71,13 @@ def plan_view(doc, page_index, outline_pt, faces_pt):
     }
 
 
-def build_report(pdf_path):
-    r = envelope_takeoff(pdf_path)
+def build_report(pdf_path, engine="rules"):
+    r = envelope_takeoff(pdf_path, engine)
     total = r["total_kg"]
+    boq, floors = split_by_floor(r["boq"], r["walls"], r["partitions"], r["sheets"])
+    by_floor = {f: 0.0 for f in floors}
+    for row in boq:
+        by_floor[row["floor"]] += row["kgco2e"]
     categories = {}
     for row in r["boq"]:
         categories[row["category"]] = (
@@ -109,6 +114,11 @@ def build_report(pdf_path):
     return {
         "version": VERSION,
         "name": Path(pdf_path).stem,
+        # "api" only when the API actually ran (no key or an error: rules + a gap)
+        "engine": "api" if r["api"] else "rules",
+        "api": r["api"],
+        "floors": floors,
+        "by_floor": by_floor,
         "module": "A1-A3",
         "total_kg": total,
         "floor_area_m2": r["floor_area_m2"],
@@ -125,7 +135,7 @@ def build_report(pdf_path):
             if x["sheet_no"]
         ],
         "categories": dict(sorted(categories.items(), key=lambda kv: -kv[1])),
-        "boq": r["boq"],
+        "boq": boq,
         "swaps": rank_swaps(r["boq"], total),
         "notes": r["notes"],
         "not_counted": not_counted,
@@ -134,14 +144,16 @@ def build_report(pdf_path):
     }
 
 
-def report(pdf_path, use_cache=True):
-    key = file_hash(pdf_path)
+def report(pdf_path, use_cache=True, engine="rules"):
+    key = file_hash(pdf_path) + ("" if engine == "rules" else f"-{engine}")
     cached = CACHE_DIR / f"{key}.json"
     if use_cache and cached.exists():
         data = json.loads(cached.read_text())
         if data.get("version") == VERSION:
             return data | {"cached": True}
-    data = build_report(pdf_path)
+    data = build_report(pdf_path, engine)
+    if engine != "rules" and data["engine"] == "rules":
+        return data | {"cached": False}  # API didn't run: don't cache as API
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cached.write_text(json.dumps(data))
     return data | {"cached": False}
