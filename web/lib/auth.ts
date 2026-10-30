@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 // Login gate. Accounts live in the host's env, never in the repo:
-//   AUTH_USERS  = "name:scrypt$<salt>$<hash>,other:scrypt$..."  (make a hash with scripts/hash-password.mjs)
+//   AUTH_USERS  = "name:scrypt.<salt>.<hash>,other:scrypt...."  (make a hash with scripts/hash-password.mjs)
 //   AUTH_SECRET = long random string that signs the session cookie
 // With AUTH_USERS unset the gate is off (local dev).
 
@@ -22,11 +22,12 @@ function users(): Map<string, string> {
 }
 
 export function hashPassword(password: string, salt = randomBytes(16).toString("hex")): string {
-  return `scrypt$${salt}$${scryptSync(password, salt, 32).toString("hex")}`;
+  // dots, not $: hosts that write env to a .env file expand $words
+  return `scrypt.${salt}.${scryptSync(password, salt, 32).toString("hex")}`;
 }
 
 export function checkPassword(password: string, stored: string): boolean {
-  const [kind, salt, hash] = stored.split("$");
+  const [kind, salt, hash] = stored.split(/[.$]/);
   if (kind !== "scrypt" || !salt || !hash) return false;
   const want = Buffer.from(hash, "hex");
   const got = scryptSync(password, salt, want.length);
