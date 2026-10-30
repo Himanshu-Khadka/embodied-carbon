@@ -197,3 +197,33 @@ def test_ontario_set_is_read(tmp_path, monkeypatch):
     assert {"Main", "Second", "Third"} <= set(r["floors"])
     measured = sum(b["kgco2e"] for b in r["boq"] if b["status"] == "measured")
     assert measured > 0.4 * r["total_kg"] > 15000
+
+
+def test_vision_mode_sends_sheet_pictures(monkeypatch, tmp_path):
+    pdf = schedule_pdf(tmp_path / "x.pdf")
+    seen = {}
+
+    def fake_ask(listing, pages, unmatched, keys, images=(), model=None):
+        seen.update(images=images, model=model)
+        return api_answer(min(envelope.KEY_PART), "2X4 STUDS")
+
+    monkeypatch.setattr(api, "MODE", "vision")
+    monkeypatch.setattr(api, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(api, "ask", fake_ask)
+    sheets = [{"page": 4, "sheet_no": "A003", "title": "ASSEMBLIES SCHEDULE"}]
+    api.read_set(pdf, sheets, [], ["none"], "abc")
+    assert seen["model"] == api.VISION_MODEL
+    assert [p for p, _ in seen["images"]] == [4]
+    import base64
+
+    assert base64.b64decode(seen["images"][0][1])[:4] == b"\x89PNG"
+
+
+def test_scanned_page_cannot_be_text_checked(tmp_path):
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page()
+    doc.save(tmp_path / "scan.pdf")
+    assert api.on_page(str(tmp_path / "scan.pdf"), 1, "W1") is None
+    assert api.on_page(str(tmp_path / "scan.pdf"), 5, "W1") is False

@@ -199,13 +199,15 @@ def use_api(pdf_path, assemblies, gaps, notes):
         if not tag or tag in assemblies or not a["layers"]:
             continue
         # keep only what is really printed on the page the model names
+        # (None = scanned page with no text to check: kept, and said so)
         layers = [
             layer
             for layer in a["layers"]
-            if api.on_page(pdf_path, a["page"], layer["material"])
+            if api.on_page(pdf_path, a["page"], layer["material"]) is not False
         ]
         dropped = len(a["layers"]) - len(layers)
-        if not api.on_page(pdf_path, a["page"], tag):
+        checked = api.on_page(pdf_path, a["page"], tag)
+        if checked is False:
             layers, dropped = [], len(a["layers"])
         if dropped:
             gaps.append(
@@ -230,7 +232,8 @@ def use_api(pdf_path, assemblies, gaps, notes):
                 for layer in layers
             ],
         }
-        notes.append(f"Build-up {tag} read by API from page {a['page']}, checked")
+        how = "checked against the page text" if checked else "read from the picture"
+        notes.append(f"Build-up {tag} read by API from page {a['page']}, {how}")
     return ai
 
 
