@@ -152,8 +152,9 @@ export function Results({ report: R }: { report: Report }) {
           <div>
             <dt>Read by</dt>
             <dd>
-              {R.api ? "Drawing rules, AI for gaps" : "Drawing rules"}
+              {R.engine === "hybrid" ? "Drawing rules, AI for gaps" : "Drawing rules"}
               {R.api && <span className="muted"> · ${R.api.cost_usd.toFixed(3)}</span>}
+              {R.ai_reason && <span className="muted small block">{R.ai_reason}</span>}
             </dd>
           </div>
           <div>

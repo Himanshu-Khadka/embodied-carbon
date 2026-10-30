@@ -20,6 +20,7 @@ export interface BoqRow {
   factor?: string;
   floor?: string; // "Foundation", "Main", "Second", "Third", "Roof" or "Whole building"
   pages?: number[]; // 1-based PDF pages the quantity was read from
+  by?: "rules" | "ai"; // "ai" when Claude filled a gap the drawing rules left
   source?: string; // how the quantity was got, e.g. "1.42 pt wall lines on A101"
 }
 
@@ -77,6 +78,7 @@ export interface Report {
   cached?: boolean;
   engine?: Engine;
   floors?: string[]; // storey order for the floor slider
+  ai_reason?: string; // why AI was or wasn't asked, one line
   api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
   by_floor?: Record<string, number>;
 }

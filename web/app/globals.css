@@ -204,6 +204,8 @@ table.plain { width: 100%; border-collapse: collapse; }
 .trail .code { font-size: 12px; }
 
 /* source cell: assumed rows say why */
+.by-ai { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid currentColor; border-radius: 2px; padding: 0 3px; margin-left: 4px; }
+.block { display: block; }
 .src-cell { white-space: nowrap; }
 .src-cell .audit { text-align: left; }
 .src-cell .audit:has(.why) { flex-direction: column; gap: 2px; align-items: flex-start; }
