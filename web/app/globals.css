@@ -234,3 +234,29 @@ table.plain { width: 100%; border-collapse: collapse; }
 @media (prefers-reduced-motion: reduce) {
   .load-steps li.now .mark, .ghost i, .ghost b { animation: none; }
 }
+
+/* print / Download PDF: the report sheet only, on letter paper */
+.print-only { display: none; }
+.btn.quiet { border-color: var(--rule); }
+@page { size: letter landscape; margin: 12mm; }
+@media print {
+  :root { --page: #fff; }
+  body { background: #fff; font-size: 10.5px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .topbar, .no-print, .search, .bar-head .link, .chip button, input[type="range"], .tabs, input[type="checkbox"] { display: none !important; }
+  main { padding: 0; }
+  .sheet { max-width: none; padding: 0; box-shadow: none; }
+  .sheet h1 { font-size: 26px; }
+  .print-only { display: block; }
+  .src-cell { white-space: normal; }
+  .src-cell .audit { pointer-events: none; }
+  .src-print { font-size: 8.5px; color: var(--ink-3); max-width: 240px; margin-top: 2px; }
+  tr.trail, .src-cell .audit .code { display: none; }
+  tfoot { display: table-row-group; }
+  select, input { appearance: none; border: 0 !important; background: none; padding: 0; }
+  figure, .charts, .floors { break-inside: avoid-page; }
+  .bom tr, .plain tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  h2 { break-after: avoid; }
+  details > summary { list-style: none; font-weight: 600; }
+  .print-foot { margin-top: 24px; font-size: 9px; color: var(--ink-3); border-top: 1px solid var(--rule); padding-top: 6px; }
+}
