@@ -312,3 +312,11 @@ table.plain { width: 100%; border-collapse: collapse; }
   .fr-top td { border-bottom: 1px solid var(--rule); padding: 3px 6px 3px 0; }
   .fr-top .r { text-align: right; }
 }
+
+/* sign in */
+.login { max-width: 420px; display: grid; gap: 14px; }
+.login h1 { margin-bottom: 8px; }
+.login label { display: grid; gap: 4px; font-weight: 500; }
+.login input { font: inherit; border: 1px solid var(--rule); border-radius: 2px; padding: 7px 9px; background: var(--paper); }
+.login input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+.login .btn { justify-self: start; margin-top: 6px; }

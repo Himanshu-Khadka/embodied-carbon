@@ -15,8 +15,13 @@ export default function Home() {
   const [report, setReport] = useState<Report | null>(null);
   const [loads, setLoads] = useState(0); // new key per load resets edits
   const picker = useRef<HTMLInputElement>(null);
+  const [user, setUser] = useState<string | null>(null);
 
   useEffect(() => {
+    fetch("/api/login")
+      .then((r) => r.json())
+      .then((d) => setUser(d.user ?? null))
+      .catch(() => setUser(null));
     fetch("/api/samples")
       .then((r) => (r.ok ? r.json() : []))
       .then(setSamples)
@@ -102,6 +107,15 @@ export default function Home() {
               New PDF
             </button>
           </>
+        )}
+        {user && (
+          <button
+            className="link"
+            title={`Signed in as ${user}`}
+            onClick={() => fetch("/api/login", { method: "DELETE" }).finally(() => (window.location.href = "/login"))}
+          >
+            Sign out
+          </button>
         )}
       </div>
       <main>
