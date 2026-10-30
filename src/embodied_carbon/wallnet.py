@@ -6,12 +6,15 @@ from the PDF geometry, not from pixels. Trained on FloorPlanCAD (public,
 non-commercial licence) and fine-tuned on the CMHC houses, where our
 1.42 pt rule already knows which lines are walls.
 
-torch is optional (`uv sync --group ml`). Without torch or without a trained
-model file the takeoff simply uses the line-weight rule.
+torch is optional (`uv sync --group ml`). The server runs the model through
+onnxruntime instead (a small download, no torch): export it once with
+`export-onnx`. Without a model file the takeoff simply uses the line-weight
+rule.
 
   python -m embodied_carbon.wallnet train --data DIR [DIR ...] [--init PT]
   python -m embodied_carbon.wallnet show drawings.pdf PAGE   # writes a PNG
   python -m embodied_carbon.wallnet compare                  # vs the 7 houses
+  python -m embodied_carbon.wallnet export-onnx [--model PT] [--out ONNX]
 """
 
 import argparse
@@ -27,6 +30,7 @@ import numpy as np
 import pymupdf
 
 MODEL_PATH = Path(os.environ.get("EC_WALLNET_MODEL", "models/wallnet.pt"))
+ONNX_PATH = Path(os.environ.get("EC_WALLNET_ONNX", "models/wallnet.onnx"))
 MM_PER_PX = 12.5  # plans are rendered so 1 px = 12.5 mm, like FloorPlanCAD walls
 DEFAULT_ZOOM = 100 / 72  # when the plan scale is unknown
 TILE = 512
@@ -118,8 +122,26 @@ def torch_or_none():
     return torch
 
 
-def available():
+def use_torch():
     return torch_or_none() is not None and MODEL_PATH.exists()
+
+
+@cache
+def onnx_session():
+    """onnxruntime session for ONNX_PATH, or None (no file / no onnxruntime)."""
+    if not ONNX_PATH.exists():
+        return None
+    try:
+        import onnxruntime
+    except ImportError:
+        return None
+    return onnxruntime.InferenceSession(
+        str(ONNX_PATH), providers=["CPUExecutionProvider"]
+    )
+
+
+def available():
+    return use_torch() or onnx_session() is not None
 
 
 def device():
@@ -201,10 +223,27 @@ def load_model(path=MODEL_PATH):
     return model.to(device()).eval()
 
 
+def tile_runner(model=None):
+    """Function: (1, 1, TILE, TILE) float32 array -> wall probabilities.
+    torch when it and the .pt model are here, else the ONNX model."""
+    if model is not None or use_torch():
+        torch = torch_or_none()
+        model = model or load_model()
+
+        def run(tile):
+            with torch.no_grad():
+                logit = model(torch.from_numpy(tile).to(device()))
+                return torch.sigmoid(logit)[0, 0].cpu().numpy()
+
+        return run
+    session = onnx_session()
+    name = session.get_inputs()[0].name
+    return lambda tile: 1 / (1 + np.exp(-session.run(None, {name: tile})[0][0, 0]))
+
+
 def predict(image, model=None):
     """Wall probability per pixel, in overlapping tiles (sizes divisible by 32)."""
-    torch = torch_or_none()
-    model = model or load_model()
+    run = tile_runner(model)
     h, w = image.shape
     H, W = max(TILE, -(-h // 32) * 32), max(TILE, -(-w // 32) * 32)
     padded = np.zeros((H, W), np.float32)
@@ -214,14 +253,34 @@ def predict(image, model=None):
     step = TILE - 64
     ys = sorted({*range(0, H - TILE, step), H - TILE})
     xs = sorted({*range(0, W - TILE, step), W - TILE})
-    with torch.no_grad():
-        for y in ys:
-            for x in xs:
-                tile = torch.from_numpy(padded[None, None, y : y + TILE, x : x + TILE])
-                p = torch.sigmoid(model(tile.to(device())))[0, 0].cpu().numpy()
-                total[y : y + TILE, x : x + TILE] += p
-                count[y : y + TILE, x : x + TILE] += 1
+    for y in ys:
+        for x in xs:
+            p = run(
+                np.ascontiguousarray(padded[None, None, y : y + TILE, x : x + TILE])
+            )
+            total[y : y + TILE, x : x + TILE] += p
+            count[y : y + TILE, x : x + TILE] += 1
     return (total / count)[:h, :w]
+
+
+def export_onnx(model_path=MODEL_PATH, out=ONNX_PATH):
+    """Save the trained model as ONNX, so the server needs no torch."""
+    torch = torch_or_none()
+    arch, state = read_checkpoint(model_path)
+    model = build_model(arch)
+    model.load_state_dict(state)
+    model.eval()
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    torch.onnx.export(
+        model,
+        torch.zeros(1, 1, TILE, TILE),
+        str(out),
+        input_names=["image"],
+        output_names=["logit"],
+        opset_version=17,
+        dynamo=False,
+    )
+    print(f"saved {out} ({Path(out).stat().st_size / 1e6:.0f} MB, from {arch})")
 
 
 def wall_segments(page, mm_per_pt=None):
@@ -503,6 +562,9 @@ if __name__ == "__main__":
     s.add_argument("page", type=int, help="page number, from 1")
     s.add_argument("--out", default="data/out/wallnet.png")
     sub.add_parser("compare")
+    e = sub.add_parser("export-onnx")
+    e.add_argument("--model", default=str(MODEL_PATH))
+    e.add_argument("--out", default=str(ONNX_PATH))
     args = ap.parse_args()
     if args.cmd == "train":
         train(
@@ -517,5 +579,7 @@ if __name__ == "__main__":
         )
     elif args.cmd == "show":
         show(args.pdf, args.page, args.out)
+    elif args.cmd == "export-onnx":
+        export_onnx(args.model, args.out)
     else:
         compare()

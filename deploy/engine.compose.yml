@@ -11,6 +11,9 @@ services:
       - "8710:8000"
     volumes:
       - engine-cache:/app/data/out
+      # wall model (wallnet.onnx), copied to the VPS by hand: kept out of the
+      # public image (trained on non-commercial + CMHC data). Missing = rule only.
+      - /root/ec-models:/app/models:ro
     deploy:
       resources:
         limits: { cpus: "2", memory: 3g } # leave room for the other apps on this VPS

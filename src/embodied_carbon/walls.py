@@ -88,7 +88,11 @@ def wall_segments(page, mm_per_pt=None):
     if mode == "1" or (
         mode == "auto" and stroke != WALL_STROKE and wallnet.available()
     ):
-        return wallnet.wall_segments(page, mm_per_pt)
+        try:
+            return wallnet.wall_segments(page, mm_per_pt)
+        except Exception:  # a broken model must not stop the takeoff
+            if stroke is None or mode == "1":
+                raise
     if stroke is None:
         raise ValueError("no heavy wall lines found on the plan")
     return stroke_segments(page, stroke)

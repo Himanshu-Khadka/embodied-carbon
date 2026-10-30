@@ -109,3 +109,37 @@ def test_first_models_load_as_unet16(tmp_path):
     path = tmp_path / "old.pt"
     torch.save(wallnet.build_model().state_dict(), path)
     assert wallnet.read_checkpoint(path)[0] == "unet16"
+
+
+def test_broken_model_falls_back_to_rule(monkeypatch):
+    _doc, page = plan_page(width=0.7)
+    monkeypatch.delenv("EC_WALLNET", raising=False)
+    monkeypatch.setattr(wallnet, "available", lambda: True)
+
+    def broken(*a):
+        raise RuntimeError("bad model file")
+
+    monkeypatch.setattr(wallnet, "wall_segments", broken)
+    assert {tuple(sorted(seg)) for seg in walls.wall_segments(page)} == {WALL}
+
+
+def test_onnx_model_matches_torch(monkeypatch, tmp_path):
+    """The server runs the exported ONNX model; it must paint the same walls."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx")
+    model = wallnet.build_model().eval()
+    pt, onnx = tmp_path / "m.pt", tmp_path / "m.onnx"
+    torch.save({"arch": "unet16", "state": model.state_dict()}, pt)
+    wallnet.export_onnx(pt, onnx)
+    monkeypatch.setattr(wallnet, "MODEL_PATH", tmp_path / "missing.pt")
+    monkeypatch.setattr(wallnet, "ONNX_PATH", onnx)
+    wallnet.onnx_session.cache_clear()
+    image = np.random.default_rng(0).random((600, 530), dtype=np.float32)
+    try:
+        assert wallnet.available()
+        via_onnx = wallnet.predict(image)
+    finally:
+        wallnet.onnx_session.cache_clear()
+    via_torch = wallnet.predict(image, model=model.to(wallnet.device()))
+    assert np.abs(via_onnx - via_torch).max() < 1e-4
