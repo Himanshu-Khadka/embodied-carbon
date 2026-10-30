@@ -7,7 +7,9 @@ export const dynamic = "force-dynamic";
 /** Who is signed in; { enabled: false } when the gate is off. */
 export async function GET() {
   const user = readSession((await cookies()).get(COOKIE)?.value);
-  return NextResponse.json({ enabled: authEnabled(), user }, { headers: { "cache-control": "private, no-store" } });
+  // names only, never values: shows whether the host passed the login settings to the app
+  const env = Object.keys(process.env).filter((k) => /^\W*auth_/i.test(k));
+  return NextResponse.json({ enabled: authEnabled(), user, env }, { headers: { "cache-control": "private, no-store" } });
 }
 
 export async function POST(req: Request) {
