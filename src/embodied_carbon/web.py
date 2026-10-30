@@ -45,7 +45,17 @@ def sample_sets():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "version": VERSION}
+    from embodied_carbon import api, wallnet
+
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    return {
+        "ok": True,
+        "version": VERSION,
+        "wall_model": wallnet.available(),  # model file found and loadable
+        "api_key": api.available(),
+        # Console API keys start sk-ant-api; anything else won't work
+        "api_key_looks_valid": key.startswith("sk-ant-api"),
+    }
 
 
 @app.get("/api/samples")
