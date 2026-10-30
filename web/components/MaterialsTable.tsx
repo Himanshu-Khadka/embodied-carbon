@@ -168,6 +168,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <td className="small src-cell">
                     <button className="audit" title={r.status === "assumed" ? why(r) : undefined} aria-expanded={isOpen} onClick={() => toggle(i)}>
                       <span className={`st ${r.status}`}>{r.status}</span>
+                      {r.by === "ai" && <span className="by-ai">AI</span>}
                       {r.status === "assumed" ? (
                         <span className="why">{why(r)}</span>
                       ) : (
@@ -202,7 +203,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                             : "Not tied to a sheet"}
                         </dd>
                         <dt>How</dt>
-                        <dd>{[r.source, r.assembly && `assembly ${r.assembly}`, r.note].filter(Boolean).join(" · ") || r.status}</dd>
+                        <dd>{[r.by === "ai" && "read by AI from the sheet named", r.source, r.assembly && `assembly ${r.assembly}`, r.note].filter(Boolean).join(" · ") || r.status}</dd>
                         <dt>Quantity</dt>
                         <dd className="num">
                           {fmt(r.qty, 2)} {r.unit} on the drawings

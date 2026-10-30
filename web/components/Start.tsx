@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { Engine } from "@/lib/types";
 
 export type Stage =
   | { kind: "idle" }
@@ -12,11 +11,9 @@ export type Stage =
 interface Props {
   stage: Stage;
   onFile: (f: File) => void;
-  engine: Engine;
-  onEngine: (e: Engine) => void;
 }
 
-export function Start({ stage, onFile, engine, onEngine }: Props) {
+export function Start({ stage, onFile }: Props) {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const busy = stage.kind === "uploading" || stage.kind === "reading";
@@ -53,19 +50,6 @@ export function Start({ stage, onFile, engine, onEngine }: Props) {
           }}
         />
         <Idle stage={stage} pick={() => input.current?.click()} />
-      </div>
-      <div className="engine" role="radiogroup" aria-label="How to read the drawings">
-        <span className="muted">Read with</span>
-        {(
-          [
-            ["rules", "Drawing rules", "free"],
-            ["api", "Rules + AI", "a few cents a set"],
-          ] as const
-        ).map(([id, label, cost]) => (
-          <button key={id} role="radio" aria-checked={engine === id} disabled={busy} onClick={() => onEngine(id)}>
-            {label} <span className="muted">· {cost}</span>
-          </button>
-        ))}
       </div>
     </div>
   );

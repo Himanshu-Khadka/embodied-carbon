@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Engine } from "@/lib/types";
 import type { Stage } from "./Start";
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -12,19 +11,12 @@ const STEPS: [number, string][] = [
   [0, "Finding the sheets"],
   [3, "Measuring walls and floors"],
   [10, "Reading wall, floor and roof build-ups"],
-  [18, "Pricing each material with its EPD"],
-  [25, "Building the report"],
-];
-const AI_STEPS: [number, string][] = [
-  [0, "Finding the sheets"],
-  [3, "Measuring walls and floors"],
-  [10, "Reading wall, floor and roof build-ups"],
-  [16, "Asking AI to check the schedules"],
+  [16, "Filling gaps the drawings leave"],
   [40, "Pricing each material with its EPD"],
   [48, "Building the report"],
 ];
 
-export function Loading({ stage, engine }: { stage: Stage; engine: Engine }) {
+export function Loading({ stage }: { stage: Stage }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -34,7 +26,7 @@ export function Loading({ stage, engine }: { stage: Stage; engine: Engine }) {
 
   const uploading = stage.kind === "uploading";
   const secs = stage.kind === "reading" ? (now - stage.since) / 1000 : 0;
-  const steps = engine === "api" ? AI_STEPS : STEPS;
+  const steps = STEPS;
   const current = uploading ? -1 : steps.reduce((k, [t], i) => (secs >= t ? i : k), 0);
 
   return (
