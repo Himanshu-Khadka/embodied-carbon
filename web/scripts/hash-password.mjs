@@ -8,4 +8,4 @@ if (!name || !password) {
   process.exit(1);
 }
 const salt = randomBytes(16).toString("hex");
-console.log(`${name.toLowerCase()}:scrypt$${salt}$${scryptSync(password, salt, 32).toString("hex")}`);
+console.log(`${name.toLowerCase()}:scrypt.${salt}.${scryptSync(password, salt, 32).toString("hex")}`);

@@ -15,6 +15,8 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
+// /api/analyze checks the session itself: proxy buffers request bodies and cuts them at 10 MB,
+// which breaks drawing-set uploads.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/analyze).*)"],
 };
