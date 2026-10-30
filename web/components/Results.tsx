@@ -10,6 +10,7 @@ import { fmt } from "@/lib/format";
 import type { ActiveSwaps, Facts, Report } from "@/lib/types";
 import { CommitInput } from "./CommitInput";
 import { Donut, type Slice } from "./Donut";
+import { FinalReport } from "./FinalReport";
 import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
 import { PlanView } from "./PlanView";
@@ -124,7 +125,24 @@ export function Results({ report: R }: { report: Report }) {
     URL.revokeObjectURL(a.href);
   };
 
+  const wholeFamilies = sumBy((i) => familyOf(R.boq[i].material).id, all, s.kg);
+  const finalReport = () => {
+    const title = document.title;
+    document.title = `${R.name} final report`; // becomes the PDF file name
+    document.body.classList.add("print-final");
+    window.addEventListener(
+      "afterprint",
+      () => {
+        document.body.classList.remove("print-final");
+        document.title = title;
+      },
+      { once: true },
+    );
+    window.print();
+  };
+
   return (
+    <>
     <article className="sheet">
       <p className="eyebrow">Embodied carbon report</p>
       <h1>{name}</h1>
@@ -393,9 +411,40 @@ export function Results({ report: R }: { report: Report }) {
           </ul>
         </details>
       </section>
+      <div className="finish no-print">
+        <span className="muted">Quantities and swaps look right?</span>
+        <button className="btn" onClick={finalReport}>
+          Generate final report
+        </button>
+      </div>
       <p className="print-only print-foot">
         Carbon Ledger · {R.name} · A1–A3 · printed {new Date().toISOString().slice(0, 10)}
       </p>
     </article>
+    <FinalReport
+      report={R}
+      name={name}
+      total={s.total}
+      area={area}
+      areaEdited={!!facts.area}
+      jurisdiction={facts.jurisdiction}
+      elements={stackOf(all).map((x) => ({ key: x.key, label: x.label, value: x.kg, color: x.color }))}
+      materials={FAMILIES.filter((f) => (wholeFamilies.get(f.id) ?? 0) > 0).map((f) => ({
+        key: f.id,
+        label: f.label,
+        value: wholeFamilies.get(f.id)!,
+        color: familyColor(f),
+      }))}
+      floors={stops}
+      byStatus={s.byStatus}
+      swaps={R.swaps.filter((sw) => active[sw.group] === sw.id).map((sw) => ({ label: sw.label, factor: sw.factor, saved: sw.saved_kg }))}
+      saved={s.saved}
+      edits={qty.filter((q, i) => q !== R.boq[i].qty).length}
+      top={[...all]
+        .sort((a, b) => s.kg[b] - s.kg[a])
+        .slice(0, 8)
+        .map((i) => ({ item: R.boq[i].item, floor: floorOf(R, i) === WHOLE ? "Whole building" : floorOf(R, i), kg: s.kg[i], status: R.boq[i].status }))}
+    />
+    </>
   );
 }
