@@ -152,7 +152,7 @@ export function Results({ report: R }: { report: Report }) {
           <div>
             <dt>Read by</dt>
             <dd>
-              {R.engine === "api" ? "Drawing rules + AI" : "Drawing rules"}
+              {R.api ? "Drawing rules, AI for gaps" : "Drawing rules"}
               {R.api && <span className="muted"> · ${R.api.cost_usd.toFixed(3)}</span>}
             </dd>
           </div>

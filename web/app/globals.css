@@ -203,12 +203,6 @@ table.plain { width: 100%; border-collapse: collapse; }
 .trail dt { color: var(--ink-3); }
 .trail .code { font-size: 12px; }
 
-/* engine choice */
-.engine { display: flex; gap: 8px; align-items: center; margin-top: 16px; font-size: 13px; }
-.engine button { border: 1px solid var(--rule); background: var(--paper); border-radius: 2px; padding: 4px 10px; cursor: pointer; }
-.engine button[aria-checked="true"] { border-color: var(--ink); font-weight: 600; }
-.engine button[aria-checked="true"] .muted { font-weight: 400; }
-
 /* source cell: assumed rows say why */
 .src-cell { white-space: nowrap; }
 .src-cell .audit { text-align: left; }

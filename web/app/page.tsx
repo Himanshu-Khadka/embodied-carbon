@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Results } from "@/components/Results";
 import { Loading } from "@/components/Loading";
 import { type Stage, Start } from "@/components/Start";
-import type { Engine, Report } from "@/lib/types";
+import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
 
 const MAX_BYTES = 150 * 1024 * 1024;
@@ -13,7 +13,6 @@ export default function Home() {
   const [samples, setSamples] = useState<string[]>([]);
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [report, setReport] = useState<Report | null>(null);
-  const [engine, setEngine] = useState<Engine>("rules");
   const [loads, setLoads] = useState(0); // new key per load resets edits
   const picker = useRef<HTMLInputElement>(null);
 
@@ -46,7 +45,7 @@ export default function Home() {
     const base = { file: file.name, size: file.size };
     setStage({ kind: "uploading", ...base, fraction: 0 });
     try {
-      const res = await uploadPdf(file, engine, (fraction) =>
+      const res = await uploadPdf(file, (fraction) =>
         setStage(fraction < 1 ? { kind: "uploading", ...base, fraction } : { kind: "reading", ...base, since: Date.now() }),
       );
       await finish(res);
@@ -106,9 +105,9 @@ export default function Home() {
         {report ? (
           <Results key={loads} report={report} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
-          <Loading stage={stage} engine={engine} />
+          <Loading stage={stage} />
         ) : (
-          <Start stage={stage} onFile={analyze} engine={engine} onEngine={setEngine} />
+          <Start stage={stage} onFile={analyze} />
         )}
       </main>
     </>

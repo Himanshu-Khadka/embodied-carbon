@@ -3,7 +3,7 @@
 export type Status = "measured" | "inferred" | "assumed";
 
 /** "rules": our own drawing reader. "api": the reader plus a model call. */
-export type Engine = "rules" | "api";
+export type Engine = "rules" | "api" | "hybrid";
 
 export interface BoqRow {
   category: string;
