@@ -178,6 +178,11 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                         </span>
                       )}
                     </button>
+                    <span className="print-only src-print">
+                      {src.map(cite).join(", ") || "no sheet"}
+                      {r.by === "ai" && " · read by AI"}
+                      {r.source && ` · ${r.source}`}
+                    </span>
                   </td>
                 </tr>
                 {isOpen && (

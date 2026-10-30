@@ -95,6 +95,9 @@ export default function Home() {
                 if (f) analyze(f);
               }}
             />
+            <button className="btn quiet" onClick={() => printReport(report.name)}>
+              Download PDF
+            </button>
             <button className="btn" onClick={() => picker.current?.click()}>
               New PDF
             </button>
@@ -112,4 +115,14 @@ export default function Home() {
       </main>
     </>
   );
+}
+
+// The browser's print dialog saves the report sheet as a PDF (see @media print in globals.css).
+// The page title becomes the file name; folded sections open so the PDF has everything.
+function printReport(name: string) {
+  const title = document.title;
+  document.title = `${name} embodied carbon report`;
+  document.querySelectorAll("details").forEach((d) => (d.open = true));
+  window.addEventListener("afterprint", () => (document.title = title), { once: true });
+  window.print();
 }

@@ -278,7 +278,7 @@ export function Results({ report: R }: { report: Report }) {
               </button>
             </>
           ) : (
-            <span className="muted">Click a slice to filter the materials below.</span>
+            <span className="muted no-print">Click a slice to filter the materials below.</span>
           )}
         </p>
       </section>
@@ -393,6 +393,9 @@ export function Results({ report: R }: { report: Report }) {
           </ul>
         </details>
       </section>
+      <p className="print-only print-foot">
+        Carbon Ledger · {R.name} · A1–A3 · printed {new Date().toISOString().slice(0, 10)}
+      </p>
     </article>
   );
 }
