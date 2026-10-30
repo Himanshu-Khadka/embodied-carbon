@@ -208,3 +208,33 @@ table.plain { width: 100%; border-collapse: collapse; }
 .engine button { border: 1px solid var(--rule); background: var(--paper); border-radius: 2px; padding: 4px 10px; cursor: pointer; }
 .engine button[aria-checked="true"] { border-color: var(--ink); font-weight: 600; }
 .engine button[aria-checked="true"] .muted { font-weight: 400; }
+
+/* source cell: assumed rows say why */
+.src-cell { white-space: nowrap; }
+.src-cell .audit { text-align: left; }
+.src-cell .audit:has(.why) { flex-direction: column; gap: 2px; align-items: flex-start; }
+.audit .why { color: var(--warn); white-space: normal; max-width: 190px; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+
+/* loading screen */
+.loading { max-width: 1120px; margin: 0 auto; background: var(--paper); padding: 56px 64px 64px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
+.loading h1 { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; margin: 8px 0 32px; color: var(--ink-3); }
+.load-steps { list-style: none; padding: 0; margin: 0 0 8px; border-top: 2px solid var(--rule-strong); max-width: 560px; }
+.load-steps li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); color: var(--ink-3); }
+.load-steps li.now { color: var(--ink); font-weight: 600; }
+.load-steps li.done { color: var(--ink-2); }
+.load-steps .mark { width: 10px; height: 10px; border: 1.5px solid var(--rule); border-radius: 50%; justify-self: center; }
+.load-steps li.done .mark { background: var(--ink); border-color: var(--ink); }
+.load-steps li.now .mark { border-color: var(--accent); border-top-color: transparent; width: 14px; height: 14px; animation: spin 0.8s linear infinite; }
+.load-steps .progress { grid-column: 2 / 4; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ghost { margin-top: 48px; display: grid; gap: 12px; }
+.ghost i, .ghost b { display: block; background: var(--hover); border-radius: 2px; animation: pulse 1.6s ease-in-out infinite; }
+.ghost-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 32px; max-width: 640px; }
+.ghost-facts i { height: 18px; }
+.ghost-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin: 28px 0 20px; }
+.ghost-charts b { height: 200px; }
+.ghost-row { height: 14px; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .load-steps li.now .mark, .ghost i, .ghost b { animation: none; }
+}

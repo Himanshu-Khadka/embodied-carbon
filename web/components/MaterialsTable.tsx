@@ -11,6 +11,14 @@ import { CommitInput } from "./CommitInput";
 
 const cite = (x: { sheet: string; page?: number }) => (x.page ? `${x.sheet ? `${x.sheet} ` : ""}p.${x.page}` : x.sheet);
 
+// Why an assumed row is assumed, from the engine's note ("Pile length NOT ON DRAWINGS: 6 m used").
+export function why(r: { note?: string; source?: string }): string {
+  const text = r.note || r.source || "";
+  if (!text || /^NOT ON DRAWINGS, assumed value/.test(text)) return "not on the drawings";
+  // "NOT ON DRAWINGS: typical foundation assumed" reads as "Not on drawings: typical foundation assumed"
+  return text.replace(/\s+/g, " ").replace(/NOT ON DRAWINGS/g, "not on drawings").replace(/^not/, "Not").trim();
+}
+
 type SortKey = "kg" | "element" | "item";
 
 interface Props {
@@ -157,13 +165,17 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   </td>
                   <td className="r num">{fmt(p.kg[i])}</td>
                   <td className="r num muted">{fmt((100 * p.kg[i]) / (p.total || 1), 1)}%</td>
-                  <td className="nowrap small">
-                    <button className="audit" aria-expanded={isOpen} onClick={() => toggle(i)}>
+                  <td className="small src-cell">
+                    <button className="audit" title={r.status === "assumed" ? why(r) : undefined} aria-expanded={isOpen} onClick={() => toggle(i)}>
                       <span className={`st ${r.status}`}>{r.status}</span>
-                      <span className="code">
-                        {src.length ? cite(src[0]) : "–"}
-                        {src.length > 1 && ` +${src.length - 1}`}
-                      </span>
+                      {r.status === "assumed" ? (
+                        <span className="why">{why(r)}</span>
+                      ) : (
+                        <span className="code">
+                          {src.length ? cite(src[0]) : "–"}
+                          {src.length > 1 && ` +${src.length - 1}`}
+                        </span>
+                      )}
                     </button>
                   </td>
                 </tr>
@@ -171,7 +183,13 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <tr className="trail">
                     <td colSpan={8}>
                       <dl>
-                        <dt>From</dt>
+                        {r.status === "assumed" && (
+                        <>
+                          <dt>Why assumed</dt>
+                          <dd>{why(r)}</dd>
+                        </>
+                      )}
+                      <dt>From</dt>
                         <dd>
                           {src.length
                             ? src.map((x, k) => (

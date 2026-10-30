@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { why } from "@/components/MaterialsTable";
 import { elementOf } from "@/lib/elements";
 import { floorOf, floorStops, sourcesOf } from "@/lib/floors";
 import { matches, sameFocus } from "@/lib/focus";
@@ -49,5 +50,14 @@ describe("floors and sources", () => {
       { sheet: "S201", title: "Foundation plan", page: 7 },
       { sheet: "", title: "", page: 9 },
     ]);
+  });
+});
+
+describe("why a row is assumed", () => {
+  it("uses the engine's note, else says it is not on the drawings", () => {
+    expect(why({ note: "Pile length NOT ON DRAWINGS: 6 m used" })).toBe("Pile length not on drawings: 6 m used");
+    expect(why({ source: "NOT ON DRAWINGS, assumed value, page 7" })).toBe("not on the drawings");
+    expect(why({})).toBe("not on the drawings");
+    expect(why({ note: "NOT ON DRAWINGS: typical foundation assumed" })).toBe("Not on drawings: typical foundation assumed");
   });
 });

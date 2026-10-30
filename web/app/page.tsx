@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Results } from "@/components/Results";
+import { Loading } from "@/components/Loading";
 import { type Stage, Start } from "@/components/Start";
 import type { Engine, Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
@@ -101,7 +102,15 @@ export default function Home() {
           </>
         )}
       </div>
-      <main>{report ? <Results key={loads} report={report} /> : <Start stage={stage} onFile={analyze} engine={engine} onEngine={setEngine} />}</main>
+      <main>
+        {report ? (
+          <Results key={loads} report={report} />
+        ) : stage.kind === "uploading" || stage.kind === "reading" ? (
+          <Loading stage={stage} engine={engine} />
+        ) : (
+          <Start stage={stage} onFile={analyze} engine={engine} onEngine={setEngine} />
+        )}
+      </main>
     </>
   );
 }
