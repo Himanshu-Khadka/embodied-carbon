@@ -150,6 +150,52 @@ for _, _material, _part in RULES:
         KEY_PART.setdefault(_material, _part)
 
 
+# Thin layers deliberately left out (membranes, finishes: under 1% of the total)
+LEFT_OUT = (
+    "MEMBRANE",
+    "BARRIER",
+    "AIR SPACE",
+    "FINISH",
+    "UNDERLAY",
+    "DAMP",
+    "PARGING",
+    "DRAINAGE",
+    "SHIM",
+    "SLEEPER",
+    "SOFFIT",
+    "PLACE",
+)
+
+
+def unmatched_layers(assemblies):
+    """Layer descriptions our keyword rules can't name a material for (other
+    than the thin layers we leave out on purpose)."""
+    return sorted(
+        {
+            layer["material"]
+            for a in assemblies.values()
+            for layer in a["layers"]
+            if classify(layer["material"].upper())[0] is None
+            and not any(w in layer["material"].upper() for w in LEFT_OUT)
+        }
+    )
+
+
+# Gaps Claude can fill: it reads build-ups, layer names and the floor area
+AI_STEPS = {"assemblies": "no assembly schedule read"}
+
+
+def ai_needed(assemblies, gaps, walls):
+    """Why the hybrid engine should ask Claude ([] = the rules read it all)."""
+    why = [AI_STEPS[g["step"]] for g in gaps if g["step"] in AI_STEPS]
+    unmatched = unmatched_layers(assemblies)
+    if unmatched:
+        why.append(f"{len(unmatched)} layer names not recognised")
+    if not walls:
+        why.append("plans not measured")
+    return why
+
+
 def use_api(pdf_path, assemblies, gaps, notes):
     """engine=api: Claude fills build-ups and material names the rules
     can't read. Returns its answer (with token usage), or None."""
@@ -168,15 +214,7 @@ def use_api(pdf_path, assemblies, gaps, notes):
     if not api.available():
         gap("no ANTHROPIC_API_KEY on the engine")
         return None
-    unmatched = sorted(
-        {
-            layer["material"]
-            for a in assemblies.values()
-            for layer in a["layers"]
-            if classify(layer["material"].upper())[0] is None
-            and "PLACE" not in layer["material"].upper()
-        }
-    )
+    unmatched = unmatched_layers(assemblies)
     digest = hashlib.sha256(Path(pdf_path).read_bytes()).hexdigest()
     try:
         ai = api.read_set(
@@ -1002,7 +1040,22 @@ def envelope_takeoff(pdf_path, engine="rules"):
     concrete_kg = beam["kgco2e"] + slab["kgco2e"] if concrete else 0.0
 
     have_table = bool(assemblies)
-    ai = use_api(pdf_path, assemblies, gaps, notes) if engine == "api" else None
+    # hybrid: the rules always run; Claude is asked only to fill what they
+    # couldn't read, and only when a key is set (else plain rules, no gap)
+    from embodied_carbon import api
+
+    why = ai_needed(assemblies, gaps, walls)
+    ai = None
+    if engine == "api" or (engine == "hybrid" and why and api.available()):
+        ai = use_api(pdf_path, assemblies, gaps, notes)
+    if ai:
+        ai_reason = "AI asked because: " + ("; ".join(why) or "requested")
+    elif engine == "hybrid" and not why:
+        ai_reason = "AI not needed: the drawing rules read every schedule"
+    elif engine == "hybrid" and not api.available():
+        ai_reason = "AI not set up on this server: drawing rules only"
+    else:
+        ai_reason = "drawing rules only"
 
     def layers_of(tag, what):
         """The A003 recipe for a tag; a typical build-up (and a gap) when the
@@ -1189,6 +1242,7 @@ def envelope_takeoff(pdf_path, engine="rules"):
         "concrete_kg": concrete_kg,
         "steel": steel["carbon"] if steel else {},
         "api": ai["usage"] if ai else None,
+        "ai_reason": ai_reason,
     }
 
 

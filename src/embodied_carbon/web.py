@@ -63,7 +63,7 @@ def samples():
     return sorted(sample_sets())
 
 
-ENGINES = ("rules", "api")
+ENGINES = ("hybrid", "rules", "api")  # api = old name for hybrid
 
 
 def check_engine(engine):
@@ -72,7 +72,7 @@ def check_engine(engine):
 
 
 @app.get("/api/samples/{name}")
-def sample(name: str, engine: str = "rules"):
+def sample(name: str, engine: str = "hybrid"):
     check_engine(engine)
     path = sample_sets().get(name)
     if path is None:  # only files we listed, never a path from the browser
@@ -81,10 +81,10 @@ def sample(name: str, engine: str = "rules"):
 
 
 @app.post("/api/takeoff")
-def takeoff(file: UploadFile, engine: str = "rules"):
-    """engine=rules: vector rules (+ wall model if installed). engine=api:
-    the same, plus Claude reads schedules the rules can't (needs
-    ANTHROPIC_API_KEY; without it the report says so and uses rules)."""
+def takeoff(file: UploadFile, engine: str = "hybrid"):
+    """engine=hybrid (default): vector rules (+ wall model if installed),
+    then Claude reads only what the rules couldn't (needs ANTHROPIC_API_KEY;
+    without it, plain rules). engine=rules: never call Claude."""
     check_engine(engine)
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "upload a PDF drawing set")

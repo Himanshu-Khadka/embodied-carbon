@@ -21,7 +21,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 10  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 11  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -72,7 +72,7 @@ def plan_view(doc, page_index, outline_pt, faces_pt):
     }
 
 
-def build_report(pdf_path, engine="rules"):
+def build_report(pdf_path, engine="hybrid"):
     name = Path(pdf_path).stem
     pdf_path = readable(pdf_path)  # fixes sets whose text reads as gibberish
     r = envelope_takeoff(pdf_path, engine)
@@ -81,6 +81,7 @@ def build_report(pdf_path, engine="rules"):
     by_floor = {f: 0.0 for f in floors}
     for row in boq:
         by_floor[row["floor"]] += row["kgco2e"]
+        row["by"] = "ai" if "by API" in (row.get("note") or "") else "rules"
     categories = {}
     for row in r["boq"]:
         categories[row["category"]] = (
@@ -117,9 +118,10 @@ def build_report(pdf_path, engine="rules"):
     return {
         "version": VERSION,
         "name": name,
-        # "api" only when the API actually ran (no key or an error: rules + a gap)
-        "engine": "api" if r["api"] else "rules",
+        # "hybrid" only when Claude actually filled something in
+        "engine": "hybrid" if r["api"] else "rules",
         "api": r["api"],
+        "ai_reason": r["ai_reason"],
         "floors": floors,
         "by_floor": by_floor,
         "module": "A1-A3",
@@ -147,7 +149,8 @@ def build_report(pdf_path, engine="rules"):
     }
 
 
-def report(pdf_path, use_cache=True, engine="rules"):
+def report(pdf_path, use_cache=True, engine="hybrid"):
+    engine = "hybrid" if engine == "api" else engine  # old name
     key = file_hash(pdf_path) + ("" if engine == "rules" else f"-{engine}")
     cached = CACHE_DIR / f"{key}.json"
     if use_cache and cached.exists():
@@ -155,8 +158,8 @@ def report(pdf_path, use_cache=True, engine="rules"):
         if data.get("version") == VERSION:
             return data | {"cached": True}
     data = build_report(pdf_path, engine)
-    if engine != "rules" and data["engine"] == "rules":
-        return data | {"cached": False}  # API didn't run: don't cache as API
+    if any(g["step"] == "api" for g in data["gaps"]):
+        return data | {"cached": False}  # the API failed: try it again next time
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cached.write_text(json.dumps(data))
     return data | {"cached": False}

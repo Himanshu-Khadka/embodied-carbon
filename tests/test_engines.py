@@ -176,9 +176,7 @@ def test_floors_add_up_to_total(tmp_path, monkeypatch):
     for b in r["boq"]:
         assert b["floor"] in r["floors"] and b["source"], b["item"]
     assert any(b["pages"] for b in r["boq"])
-    fallback = report_module.report(drawings("AB_Rowhouse_01"), engine="api")
-    assert fallback["engine"] == "rules"
-    assert any(g["step"] == "api" for g in fallback["gaps"])
+    assert r["ai_reason"]  # says why Claude was or wasn't asked
 
 
 @pytest.mark.slow
@@ -227,3 +225,28 @@ def test_scanned_page_cannot_be_text_checked(tmp_path):
     doc.save(tmp_path / "scan.pdf")
     assert api.on_page(str(tmp_path / "scan.pdf"), 1, "W1") is None
     assert api.on_page(str(tmp_path / "scan.pdf"), 5, "W1") is False
+
+
+def test_hybrid_asks_ai_only_for_gaps_it_can_fill():
+    gaps = [{"step": "assemblies"}, {"step": "openings"}]
+    assert envelope.ai_needed({}, gaps, walls={"storeys": []}) == [
+        "no assembly schedule read"
+    ]
+    odd = {"W1": {"layers": [{"material": "MYSTERY BOARD"}]}}
+    assert envelope.ai_needed(odd, [], walls=None) == [
+        "1 layer names not recognised",
+        "plans not measured",
+    ]
+    thin = {"W1": {"layers": [{"material": "ROOF MEMBRANE"}]}}
+    assert envelope.ai_needed(thin, [], walls={"storeys": []}) == []
+
+
+@pytest.mark.slow
+def test_hybrid_skips_ai_when_rules_read_everything(tmp_path, monkeypatch):
+    monkeypatch.setattr(report_module, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(api, "available", lambda: True)
+    monkeypatch.setattr(api, "read_set", lambda *a, **k: pytest.fail("AI called"))
+    r = report_module.report(drawings("AB_ADU_01"), use_cache=False)
+    assert r["engine"] == "rules" and r["api"] is None
+    assert r["ai_reason"].startswith("AI not needed")
+    assert all(b["by"] == "rules" for b in r["boq"])
