@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Engine } from "@/lib/types";
 
 export type Stage =
@@ -8,8 +8,6 @@ export type Stage =
   | { kind: "uploading"; file: string; size: number; fraction: number }
   | { kind: "reading"; file: string; size: number; since: number }
   | { kind: "error"; message: string };
-
-const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 interface Props {
   stage: Stage;
@@ -27,7 +25,7 @@ export function Start({ stage, onFile, engine, onEngine }: Props) {
     <div className="start">
       <p className="eyebrow">Embodied carbon report</p>
       <h1>Upload a drawing set</h1>
-      <p className="lead">One vector PDF. Quantities and A1–A3 carbon come back in under a minute.</p>
+      <p className="lead">One vector PDF. You get the bill of materials and its A1–A3 carbon.</p>
       <div
         className={`drop${over ? " over" : ""}`}
         onDragOver={(e) => {
@@ -54,7 +52,7 @@ export function Start({ stage, onFile, engine, onEngine }: Props) {
             if (f) onFile(f);
           }}
         />
-        {busy ? <Working stage={stage} /> : <Idle stage={stage} pick={() => input.current?.click()} />}
+        <Idle stage={stage} pick={() => input.current?.click()} />
       </div>
       <div className="engine" role="radiogroup" aria-label="How to read the drawings">
         <span className="muted">Read with</span>
@@ -89,32 +87,5 @@ function Idle({ stage, pick }: { stage: Stage; pick: () => void }) {
         </p>
       )}
     </>
-  );
-}
-
-function Working({ stage }: { stage: Stage }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
-  }, []);
-  if (stage.kind !== "uploading" && stage.kind !== "reading") return null;
-  const uploading = stage.kind === "uploading";
-  const secs = stage.kind === "reading" ? Math.max(0, Math.round((now - stage.since) / 1000)) : 0;
-
-  return (
-    <div aria-live="polite" className="working">
-      <p>
-        <b>{uploading ? `Uploading ${Math.round(stage.fraction * 100)}%` : `Reading drawings · ${secs} s`}</b>
-      </p>
-      <div className={`progress${uploading ? "" : " busy"}`}>
-        <span style={uploading ? { width: `${stage.fraction * 100}%` } : undefined} />
-      </div>
-      <p className="muted small">
-        {stage.file}
-        {stage.size > 0 && ` · ${mb(stage.size)}`}
-        {!uploading && secs > 60 && " · big sets take a few minutes"}
-      </p>
-    </div>
   );
 }
