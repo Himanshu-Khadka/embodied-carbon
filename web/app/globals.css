@@ -320,3 +320,17 @@ table.plain { width: 100%; border-collapse: collapse; }
 .login input { font: inherit; border: 1px solid var(--rule); border-radius: 2px; padding: 7px 9px; background: var(--paper); }
 .login input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
 .login .btn { justify-self: start; margin-top: 6px; }
+
+/* hover notes on headline figures: one plain line above the label */
+.tip { position: relative; cursor: help; text-decoration: underline dotted var(--rule); text-underline-offset: 3px; }
+button.tip { cursor: pointer; text-decoration: none; }
+.tip::after {
+  content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20;
+  width: max-content; max-width: 280px; padding: 6px 9px; border-radius: 2px;
+  background: var(--ink); color: var(--paper); font-size: 12px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal;
+  opacity: 0; pointer-events: none; transform: translateY(2px); transition: opacity 0.12s, transform 0.12s;
+}
+.tip.tip-below::after { bottom: auto; top: calc(100% + 6px); left: auto; right: 0; }
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; transform: none; transition-delay: 0.25s; }
+@media (prefers-reduced-motion: reduce) { .tip::after { transition: none; } }
+@media print { .tip { text-decoration: none; } .tip::after { display: none; } }

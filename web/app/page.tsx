@@ -100,10 +100,10 @@ export default function Home() {
                 if (f) analyze(f);
               }}
             />
-            <button className="btn quiet" onClick={() => printReport(report.name)}>
+            <button className="btn quiet tip tip-below" data-tip="The whole report as a PDF, every row with its sheet and page." onClick={() => printReport(report.name)}>
               Download PDF
             </button>
-            <button className="btn" onClick={() => picker.current?.click()}>
+            <button className="btn tip tip-below" data-tip="Read another drawing set. Edits on this one are lost." onClick={() => picker.current?.click()}>
               New PDF
             </button>
           </>

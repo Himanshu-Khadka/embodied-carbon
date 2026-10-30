@@ -150,25 +150,25 @@ export function Results({ report: R }: { report: Report }) {
       <div className="head">
         <dl className="facts">
           <div>
-            <dt>Embodied carbon</dt>
+            <dt className="tip" data-tip="Total A1–A3 carbon of all materials, with your edits and swaps.">Embodied carbon</dt>
             <dd>
               <b className="num">{fmt(s.total)}</b> kgCO₂e
             </dd>
           </div>
           <div>
-            <dt>Intensity</dt>
+            <dt className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
             <dd>
               <b className="num">{area ? fmt(s.total / area) : "–"}</b> kgCO₂e/m²
             </dd>
           </div>
           <div>
-            <dt>Floor area</dt>
+            <dt className="tip" data-tip="Floor area read from the drawings. Type a number to override it.">Floor area</dt>
             <dd>
               <CommitInput value={facts.area} placeholder={fmt(area)} onCommit={setArea} className="inline" label="Floor area in m²" /> m²
             </dd>
           </div>
           <div>
-            <dt>Read by</dt>
+            <dt className="tip" data-tip="How the drawings were read: our rules, plus AI only where they left a gap.">Read by</dt>
             <dd>
               {R.engine === "hybrid" ? "Drawing rules, AI for gaps" : "Drawing rules"}
               {R.api && <span className="muted"> · ${R.api.cost_usd.toFixed(3)}</span>}
@@ -176,11 +176,11 @@ export function Results({ report: R }: { report: Report }) {
             </dd>
           </div>
           <div>
-            <dt>Life cycle stages</dt>
+            <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing.">Life cycle stages</dt>
             <dd>{R.module}</dd>
           </div>
           <div>
-            <dt>Read from drawings</dt>
+            <dt className="tip" data-tip="Share of the carbon from quantities measured or read on the drawings; the rest is assumed.">Read from drawings</dt>
             <dd>
               <b className="num">{fmt(100 - pct(s.byStatus.assumed))}%</b>
               <span className="muted"> · {fmt(pct(s.byStatus.assumed))}% assumed</span>
@@ -188,20 +188,20 @@ export function Results({ report: R }: { report: Report }) {
           </div>
           {s.saved > 0 && (
             <div>
-              <dt>Saved by swaps</dt>
+              <dt className="tip" data-tip="Carbon saved by the lower-carbon swaps you ticked.">Saved by swaps</dt>
               <dd className="good">
                 <b className="num">−{fmt(s.saved)}</b> kgCO₂e
               </dd>
             </div>
           )}
           <div>
-            <dt>Screw pile length</dt>
+            <dt className="tip" data-tip="Not shown on the drawings. Change it to match the geotechnical report.">Screw pile length</dt>
             <dd>
               <CommitInput value={facts.pile} onCommit={setPile} className="inline" label="Screw pile length in m" /> m
             </dd>
           </div>
           <div>
-            <dt>Jurisdiction</dt>
+            <dt className="tip" data-tip="Where the building is. Shown on the final report.">Jurisdiction</dt>
             <dd>
               <select className="inline" value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })}>
                 {JURISDICTIONS.map((j) => (
@@ -224,7 +224,7 @@ export function Results({ report: R }: { report: Report }) {
 
       {R.gaps.length > 0 && (
         <p className="gaps">
-          <b>Not on the drawings:</b>{" "}
+          <b className="tip" data-tip="Things the drawings did not show. Each is either assumed or left out, as noted.">Not on the drawings:</b>{" "}
           {R.gaps.map((g, i) => (
             <span key={i}>
               {i > 0 && "; "}
@@ -413,7 +413,7 @@ export function Results({ report: R }: { report: Report }) {
       </section>
       <div className="finish no-print">
         <span className="muted">Quantities and swaps look right?</span>
-        <button className="btn" onClick={finalReport}>
+        <button className="btn tip" data-tip="Two-page summary PDF with your edits and swaps." onClick={finalReport}>
           Generate final report
         </button>
       </div>
