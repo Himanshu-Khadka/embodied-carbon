@@ -66,6 +66,7 @@ def split_by_floor(boq, walls, partitions, sheets):
         cat = row["category"]
         how = row.get("source") or default_source(row, pages)
         parts = shares(walls, partitions, cat)
+
         if parts and len(parts) > 1:
             for floor, share, plan in parts:
                 # this storey's plan, plus the non-plan sheets (schedules, sections)
@@ -77,7 +78,8 @@ def split_by_floor(boq, walls, partitions, sheets):
                         "kgco2e": row["kgco2e"] * share,
                         "floor": floor,
                         "pages": own,
-                        "source": f"{how}; {share:.0%} on this floor (page {plan})",
+                        "source": f"{worked(row, how, share)}; {share:.0%} of the building's "
+                        f"area, on this floor (page {plan})",
                     }
                 )
             continue
@@ -89,12 +91,19 @@ def split_by_floor(boq, walls, partitions, sheets):
             floor = "Roof"
         else:
             floor = "Whole building"
-        rows.append(row | {"floor": floor, "pages": pages, "source": how})
+        rows.append(row | {"floor": floor, "pages": pages, "source": worked(row, how)})
     used = {r["floor"] for r in rows}
     order = ["Foundation"]
     order += [storey_name(s["floor"]) for s in (walls or {}).get("storeys", [])]
     order += ["Roof", "Whole building"]
     return rows, [f for f in dict.fromkeys(order) if f in used]
+
+
+def worked(row, how, share=1.0):
+    """'149 m2 x 140 mm; measured ...' with this floor's share of the area."""
+    if not row.get("basis") or row.get("area_m2") is None:
+        return how
+    return f"{row['basis'].format(area=row['area_m2'] * share)}; {how}"
 
 
 def default_source(row, pages):

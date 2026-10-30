@@ -466,29 +466,40 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
             continue
         layer_m3 = area * thickness / 1000
         unit, qty = "m3", None
+        # how the quantity was worked out; {area} is filled in per floor
+        basis = f"{{area:.0f}} m2 x {thickness:.0f} mm"
         if part == "framing":
             volume = frame["m3"]
+            basis = (
+                f"timber only: studs and plates in {{area:.0f}} m2 of "
+                f"{thickness:.0f} mm framing"
+            )
         elif part == "joists":
             spacing = frame["joist_spacing"]
             unit, qty = "m", area / (spacing / 1000)
             volume = qty * ijoist_m3_per_m(thickness)
+            basis = f"joists @ {spacing:.0f} mm under {{area:.0f}} m2 of floor"
         elif part == "surface":
             unit, qty = "m2", area
             volume = layer_m3
+            basis = "{area:.0f} m2"
         elif part in ("zgirt", "channel"):
             per_m = ZGIRT_KG_M if part == "zgirt" else CHANNEL_KG_M
             spacing, note = spacing_in(text, CHANNEL_SPACING_MM)
             unit, qty = "kg", area / (spacing / 1000) * per_m
             volume = qty / 7850
             note = f"{per_m} kg/m NOT ON DRAWINGS" + (f"; {note}" if note else "")
+            basis = f"{{area:.0f}} m2, rails @ {spacing:.0f} mm x {per_m} kg/m"
         elif part == "strapping":
             spacing, extra = spacing_in(text, DEFAULTS["spacing_mm"])
             note = "; ".join(n for n in (note, extra) if n)
             volume = layer_m3 * 38 / spacing
+            basis = f"38 mm strips @ {spacing:.0f} mm over {{area:.0f}} m2"
         elif part == "cavity" or "CAVITY" in text:
             # Insulation fills what the framing beside it doesn't.
             share = min(1.0, thickness / frame["depth"]) if frame["depth"] else 1.0
             volume = layer_m3 - frame.get("cavity_m3", frame["m3"]) * share
+            basis = f"{{area:.0f}} m2 x {thickness:.0f} mm, less the studs"
         else:
             volume = layer_m3
         lines.append(
@@ -504,6 +515,8 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
                 "note": note,
                 "part": part,
                 "api_page": assembly.get("api_page"),
+                "basis": basis,
+                "area_m2": area,
             }
         )
     return lines
@@ -680,6 +693,8 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "factor": source(factors[line["material"]]),
                 "factor_key": line["material"],
                 "pages": [line["api_page"]] if line.get("api_page") else [],
+                "basis": line.get("basis"),
+                "area_m2": line.get("area_m2"),
             }
         )
     for c in concrete["lines"] if concrete else []:
