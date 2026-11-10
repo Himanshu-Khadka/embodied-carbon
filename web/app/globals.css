@@ -376,3 +376,9 @@ button.tip { cursor: pointer; text-decoration: none; }
 .bom .audit .why { min-width: 0; max-width: none; }
 .bom td.item { overflow-wrap: anywhere; }
 .bom tr.group td:first-child { white-space: nowrap; }
+
+/* start page: what the report gives, as a ruled label/value list */
+.you-get { margin-top: 32px; border-top: 2px solid var(--rule-strong); }
+.you-get > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.you-get dt { font-weight: 600; }
+.you-get dd { color: var(--ink-2); }
