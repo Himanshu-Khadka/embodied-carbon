@@ -1,6 +1,7 @@
 "use client";
 
 import { fmt } from "@/lib/format";
+import { note, tidy } from "@/lib/text";
 import type { Report, Status } from "@/lib/types";
 import { Donut, type Slice } from "./Donut";
 import type { Stop } from "./FloorSlider";
@@ -135,7 +136,7 @@ export function FinalReport(p: Props) {
           <tbody>
             {p.top.map((t, i) => (
               <tr key={i}>
-                <td>{t.item}</td>
+                <td>{tidy(t.item)}</td>
                 <td>{t.floor}</td>
                 <td>{t.status}</td>
                 <td className="r num">{fmt(t.kg)}</td>
@@ -194,7 +195,7 @@ export function FinalReport(p: Props) {
           {R.not_counted.length > 0 && (
             <>
               <dt>Not counted</dt>
-              <dd>{R.not_counted.join("; ")}. Each is under 1% of the total.</dd>
+              <dd>{R.not_counted.map(tidy).join("; ")}. Each is under 1% of the total.</dd>
             </>
           )}
           {R.notes.length > 0 && (
@@ -203,7 +204,7 @@ export function FinalReport(p: Props) {
               <dd>
                 {R.notes.map((n, i) => (
                   <span key={i} className="fr-line">
-                    {n}
+                    {note(n)}
                   </span>
                 ))}
               </dd>

@@ -9,6 +9,9 @@ describe("tidy", () => {
     expect(tidy("XPS UNDER SLAB 50MM")).toBe("XPS under slab 50MM");
     expect(tidy("VENTED CAVITY W/ METAL Z-GIRTS @ 400mm O/C")).toBe("Vented cavity w/ metal Z-girts @ 400mm O/C");
   });
+  it("keeps drawing codes", () => {
+    expect(tidy("OPEN WA01 WINDOW TYPE A")).toBe("Open WA01 window type A");
+  });
   it("leaves mixed-case names alone", () => {
     expect(tidy("Slab on grade 102 mm")).toBe("Slab on grade 102 mm");
   });
