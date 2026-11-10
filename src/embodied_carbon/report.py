@@ -143,7 +143,7 @@ def build_report(pdf_path, engine="hybrid"):
         ],
         "categories": dict(sorted(categories.items(), key=lambda kv: -kv[1])),
         "boq": boq,
-        "swaps": rank_swaps(r["boq"], total),
+        "swaps": rank_swaps(boq, total),  # indices into the split boq sent
         "notes": r["notes"],
         "not_counted": not_counted,
         "areas_m2": r["areas"],
