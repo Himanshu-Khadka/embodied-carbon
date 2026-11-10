@@ -195,7 +195,16 @@ export function Results({ report: R }: { report: Report }) {
             </div>
           )}
           <div>
-            <dt className="tip" data-tip="Not shown on the drawings. Change it to match the geotechnical report.">Screw pile length</dt>
+            <dt
+              className="tip"
+              data-tip={
+                R.pile_length_page
+                  ? `Read from page ${R.pile_length_page} of the drawings.`
+                  : "Not shown on the drawings. Change it to match the geotechnical report."
+              }
+            >
+              Screw pile length
+            </dt>
             <dd>
               <CommitInput value={facts.pile} onCommit={setPile} className="inline" label="Screw pile length in m" /> m
             </dd>

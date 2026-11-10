@@ -21,7 +21,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 11  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 12  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -130,7 +130,9 @@ def build_report(pdf_path, engine="hybrid"):
         "intensity": total / r["floor_area_m2"] if r["floor_area_m2"] else None,
         "assumed_share": assumed / total if total else 0.0,
         "gaps": r["gaps"],
-        "pile_length_m": PILE_LENGTH_M,
+        "pile_length_m": (r.get("pile") or {}).get("length_m", PILE_LENGTH_M),
+        # page the pile length was read from; None = not on the drawings
+        "pile_length_page": (r.get("pile") or {}).get("length_page"),
         "area_source": "measured to outside face"
         if r["walls"]
         else "read from drawing text",  # default; the app lets the user change it
