@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { boqCsv, summarize, withFloorArea, withPileLength } from "@/lib/carbon";
 import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
 import { FAMILIES, familyColor, familyOf } from "@/lib/families";
@@ -46,6 +46,20 @@ export function Results({ report: R }: { report: Report }) {
   const [floorTab, setFloorTab] = useState(0);
   const [floorIx, setFloorIx] = useState(0); // 0 = whole house
   const tableRef = useRef<HTMLElement>(null);
+  // the totals bar shows once the headline figures scroll away, so every edit and swap
+  // shows its effect where you made it
+  const headRef = useRef<HTMLDivElement>(null);
+  const [headGone, setHeadGone] = useState(false);
+  const [ready, setReady] = useState(false); // no highlight on first paint, only on changes
+  useEffect(() => setReady(true), []);
+  const flash = ready ? "num flash" : "num";
+  useEffect(() => {
+    const el = headRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setHeadGone(!e.isIntersecting && e.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const s = useMemo(() => summarize(R, qty, active, false), [R, qty, active]);
   const area = +facts.area || R.floor_area_m2;
@@ -125,6 +139,7 @@ export function Results({ report: R }: { report: Report }) {
     URL.revokeObjectURL(a.href);
   };
 
+  const edits = qty.filter((q, i) => q !== R.boq[i].qty).length;
   const wholeFamilies = sumBy((i) => familyOf(R.boq[i].material).id, all, s.kg);
   const finalReport = () => {
     const title = document.title;
@@ -144,21 +159,52 @@ export function Results({ report: R }: { report: Report }) {
   return (
     <>
     <article className="sheet">
+      <div className={`totals no-print${headGone ? " shown" : ""}`} aria-hidden={!headGone}>
+        <span className="totals-name">{name}</span>
+        <span>
+          <span className="muted">Embodied carbon </span>
+          <b className={flash} key={`t${Math.round(s.total)}`}>{fmt(s.total)}</b> <span className="muted">kgCO₂e</span>
+        </span>
+        <span>
+          <span className="muted">Intensity </span>
+          <b className={flash} key={`i${area ? Math.round(s.total / area) : 0}`}>{area ? fmt(s.total / area) : "–"}</b>{" "}
+          <span className="muted">kgCO₂e/m²</span>
+        </span>
+        <span>
+          <span className="muted">From drawings </span>
+          <b className="num">{fmt(100 - pct(s.byStatus.assumed))}%</b>
+        </span>
+        {s.saved > 0 && (
+          <span className="good">
+            <span>Swaps </span>
+            <b className={flash} key={`s${Math.round(s.saved)}`}>−{fmt(s.saved)}</b>
+          </span>
+        )}
+        {edits > 0 && (
+          <span className="muted">
+            {edits} quantit{edits > 1 ? "ies" : "y"} edited
+          </span>
+        )}
+        <span className="spacer" />
+        <button className="btn" tabIndex={headGone ? 0 : -1} onClick={finalReport}>
+          Final report
+        </button>
+      </div>
       <p className="eyebrow">Embodied carbon report</p>
       <h1>{name}</h1>
 
-      <div className="head">
+      <div className="head" ref={headRef}>
         <dl className="facts">
           <div>
             <dt className="tip" data-tip="Total A1–A3 carbon of all materials, with your edits and swaps.">Embodied carbon</dt>
             <dd>
-              <b className="num">{fmt(s.total)}</b> kgCO₂e
+              <b className={flash} key={Math.round(s.total)}>{fmt(s.total)}</b> kgCO₂e
             </dd>
           </div>
           <div>
             <dt className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
             <dd>
-              <b className="num">{area ? fmt(s.total / area) : "–"}</b> kgCO₂e/m²
+              <b className={flash} key={area ? Math.round(s.total / area) : 0}>{area ? fmt(s.total / area) : "–"}</b> kgCO₂e/m²
             </dd>
           </div>
           <div>
@@ -310,29 +356,6 @@ export function Results({ report: R }: { report: Report }) {
         </p>
       </section>
 
-      <MaterialsTable
-        ref={tableRef}
-        report={R}
-        rows={rows}
-        qty={qty}
-        kg={s.kg}
-        total={s.total}
-        swapped={s.swapped}
-        pin={pin}
-        hover={hover}
-        onHover={setHover}
-        onClearPin={() => setPin(null)}
-        onQty={(i, v) => {
-          const n = parseFloat(v);
-          if (!isNaN(n) && n >= 0) setQty(qty.map((q, j) => (j === i ? n : q)));
-        }}
-        onReset={() => setQty(R.boq.map((r) => r.qty))}
-        onCsv={downloadCsv}
-        floor={floorName}
-        onClearFloor={() => setFloorIx(0)}
-        filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
-      />
-
       {R.swaps.length > 0 && (
         <section>
           <h2>Lower-carbon swaps</h2>
@@ -372,6 +395,29 @@ export function Results({ report: R }: { report: Report }) {
           </table>
         </section>
       )}
+
+      <MaterialsTable
+        ref={tableRef}
+        report={R}
+        rows={rows}
+        qty={qty}
+        kg={s.kg}
+        total={s.total}
+        swapped={s.swapped}
+        pin={pin}
+        hover={hover}
+        onHover={setHover}
+        onClearPin={() => setPin(null)}
+        onQty={(i, v) => {
+          const n = parseFloat(v);
+          if (!isNaN(n) && n >= 0) setQty(qty.map((q, j) => (j === i ? n : q)));
+        }}
+        onReset={() => setQty(R.boq.map((r) => r.qty))}
+        onCsv={downloadCsv}
+        floor={floorName}
+        onClearFloor={() => setFloorIx(0)}
+        filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
+      />
 
       {R.plans.length > 0 && (
         <section>
@@ -448,7 +494,7 @@ export function Results({ report: R }: { report: Report }) {
       byStatus={s.byStatus}
       swaps={R.swaps.filter((sw) => active[sw.group] === sw.id).map((sw) => ({ label: sw.label, factor: sw.factor, saved: sw.saved_kg }))}
       saved={s.saved}
-      edits={qty.filter((q, i) => q !== R.boq[i].qty).length}
+      edits={edits}
       top={[...all]
         .sort((a, b) => s.kg[b] - s.kg[a])
         .slice(0, 8)

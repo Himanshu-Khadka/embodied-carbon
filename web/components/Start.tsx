@@ -22,7 +22,7 @@ export function Start({ stage, onFile }: Props) {
     <div className="start">
       <p className="eyebrow">Embodied carbon report</p>
       <h1>Upload a drawing set</h1>
-      <p className="lead">One vector PDF. You get the bill of materials and its A1–A3 carbon.</p>
+      <p className="lead">One vector PDF with the architectural and structural sheets.</p>
       <div
         className={`drop${over ? " over" : ""}`}
         onDragOver={(e) => {
@@ -51,6 +51,24 @@ export function Start({ stage, onFile }: Props) {
         />
         <Idle stage={stage} pick={() => input.current?.click()} />
       </div>
+      <dl className="you-get">
+        <div>
+          <dt>Bill of materials</dt>
+          <dd>Every row with its sheet and PDF page</dd>
+        </div>
+        <div>
+          <dt>A1–A3 carbon</dt>
+          <dd>By building element, material and floor</dd>
+        </div>
+        <div>
+          <dt>Gaps</dt>
+          <dd>What the drawings leave out, and what was assumed</dd>
+        </div>
+        <div>
+          <dt>Edits and swaps</dt>
+          <dd>Change quantities, try lower-carbon products</dd>
+        </div>
+      </dl>
     </div>
   );
 }
