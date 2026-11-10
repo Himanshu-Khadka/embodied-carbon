@@ -23,6 +23,7 @@ from embodied_carbon.intake import find_sheet, floor_plans, index_sheets
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.partitions import partition_takeoff
 from embodied_carbon.roof import roof_takeoff
+from embodied_carbon.specs import read_all as read_specs
 from embodied_carbon.steel import steel_takeoff
 from embodied_carbon.walls import wall_takeoff
 
@@ -109,8 +110,46 @@ LAYER_NOTES = {
     "ROOF TRUSS": "truss designed by supplier: Fink truss, 38x89 members (NOT ON DRAWINGS)",
     "CLADDING PLACE HOLDER": "PLACEHOLDER on drawings: fibre cement picked",
     "ROOFING PLACEHOLDER": "PLACEHOLDER on drawings: steel roof (as CMHC 3D model)",
-    "GRANULAR BASE": "density 2.0 t/m3 NOT ON DRAWINGS",
+    "GRANULAR BASE": "density 2.0 t/m3 from the EPD declared unit",
 }
+# Developed width (mm) of the rails, for kg/m from a thickness on the drawings
+RAIL_WIDTH_MM = {"zgirt": 88, "channel": 100}
+NAMES = {
+    "vinyl_siding": "vinyl siding",
+    "fibre_cement_cladding": "fibre cement",
+    "asphalt_shingles": "asphalt shingles",
+    "steel_roofing": "steel roofing",
+    "mineral_wool_batt": "mineral wool batt",
+    "fibreglass_batt": "glass fibre batt",
+}
+
+
+def read_product(text, part, reads):
+    """(material, note) when the drawings name the product that this
+    layer leaves open, else None. reads: specs.read_all()."""
+    if not reads:
+        return None
+    placeholder = "PLACE HOLDER" in text or "PLACEHOLDER" in text
+    if placeholder and "CLADDING" in text:
+        found = reads["finishes"]["cladding"]
+    elif placeholder and "ROOFING" in text:
+        found = reads["finishes"]["roofing"]
+    elif part == "cavity" and ("IN-FILL INSULATION" in text or "ACOUSTIC BATT" in text):
+        found = reads["batt"]
+        if found:
+            return found[0], (
+                f"batt type from the insulation legend (page {found[1]}): "
+                f"{NAMES[found[0]]}"
+            )
+        return None
+    else:
+        return None
+    if not found:
+        return None
+    return found[0], (
+        f"A003 leaves a placeholder; the drawings name {NAMES[found[0]]} "
+        f"(page {found[1]})"
+    )
 
 
 def load_factors(folder=FACTORS_DIR):
@@ -464,12 +503,13 @@ def spacing_in(text, default):
     )
 
 
-def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
+def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None, reads=None):
     """One line per layer: material, quantity and its unit.
 
     frame: {"m3": solid framing volume, "depth": framing depth mm,
     "joist_spacing": I-joist spacing mm}. ceiling_m2: plan area used for
     the layers under a roof truss (they sit on the flat ceiling).
+    reads: product names and rail sizes found in the drawing notes.
     """
     lines = []
     below_truss = False
@@ -488,6 +528,10 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
         if material == "concrete":
             continue
         note = next((n for k, n in LAYER_NOTES.items() if k in text), "")
+        named = read_product(text, part, reads)
+        if named and not assembly.get("typical"):
+            material, note = named
+            part = KEY_PART[material]
         if assembly.get("typical"):
             note = "NOT ON DRAWINGS: typical code build-up" + (
                 f"; {note}" if note else ""
@@ -523,10 +567,15 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None):
             basis = "{area:.0f} m2"
         elif part in ("zgirt", "channel"):
             per_m = ZGIRT_KG_M if part == "zgirt" else CHANNEL_KG_M
+            size = f"{per_m} kg/m NOT ON DRAWINGS"
+            read = (reads or {}).get(part)
+            if read:
+                per_m = round(read[0] * RAIL_WIDTH_MM[part] * 7850 / 1e6, 2)
+                size = f"{read[0]} mm steel (page {read[1]}): {per_m} kg/m"
             spacing, note = spacing_in(text, CHANNEL_SPACING_MM)
             unit, qty = "kg", area / (spacing / 1000) * per_m
             volume = qty / 7850
-            note = f"{per_m} kg/m NOT ON DRAWINGS" + (f"; {note}" if note else "")
+            note = size + (f"; {note}" if note else "")
             basis = f"{{area:.0f}} m2, rails @ {spacing:.0f} mm x {per_m} kg/m"
         elif part == "strapping":
             spacing, extra = spacing_in(text, DEFAULTS["spacing_mm"])
@@ -569,8 +618,11 @@ WINDOW_FACTORS = {
 GLASS_KG_M2 = 7.5  # one 3 mm pane, for the third pane of triple glazing
 
 
-def opening_lines(openings):
-    """Windows and exterior doors from the A004 schedule and legends."""
+def opening_lines(openings, reads=None):
+    """Windows and exterior doors from the A004 schedule and legends.
+    reads: frame and door material found in the drawing notes."""
+    reads = reads or {}
+    frame, door = reads.get("window_frame"), reads.get("exterior_door")
     lines = []
     for o in openings["lines"]:
         if o["kind"] == "window":
@@ -587,11 +639,18 @@ def opening_lines(openings):
         if material is None:
             lines.append({"assembly": "OPEN", "layer": name, "material": None})
             continue
-        note = (
-            "frame not on drawings: PVC assumed"
-            if glazed
-            else "insulated steel door assumed"
-        )
+        if glazed:
+            note = (
+                f"PVC frame (page {frame[1]})"
+                if frame
+                else "frame not on drawings: PVC assumed"
+            )
+        else:
+            note = (
+                f"insulated steel door (page {door[1]})"
+                if door
+                else "insulated steel door assumed"
+            )
         lines.append(
             base
             | {
@@ -761,6 +820,7 @@ def boq_rows(lines, factors, concrete, steel, refs):
         )
     for material, kg in steel["totals"].items() if steel else []:
         is_rebar = material == "rebar"
+        pile_status, pile_note = pile_row(material, steel.get("pile"))
         rows.append(
             {
                 "category": "Rebar" if is_rebar else "Screw piles",
@@ -772,16 +832,40 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "unit": "kg",
                 "material": material,
                 "kgco2e": steel["carbon"][material],
-                "status": "inferred" if is_rebar else "assumed",
+                "status": "inferred" if is_rebar else pile_status,
                 "sheets": ", ".join(
                     n for n in (refs["foundation"], refs["notes"], refs["specs"]) if n
                 ),
-                "note": "" if is_rebar else "pile length and helix NOT ON DRAWINGS",
+                "note": "" if is_rebar else pile_note,
                 "factor": source(steel["factors"][material]),
                 "factor_key": material,
             }
         )
     return rows
+
+
+def pile_row(material, pile):
+    """(status, note) for a screw pile row. Cap plates and studs are
+    sized on S401; shafts need the length and helix, which the pile
+    supplier usually designs and the drawings then leave out."""
+    if material == "steel_plate":
+        return "inferred", "cap plates and studs sized on the foundation sections"
+    if not pile:
+        return "assumed", "pile length and helix NOT ON DRAWINGS"
+
+    def said(what, value, unit, page):
+        if page == "given":
+            return f"{what} {value:g} {unit} (entered)"
+        if page:
+            return f"{what} {value:g} {unit} (page {page})"
+        return f"{what} {value:g} {unit} NOT ON DRAWINGS"
+
+    parts = [
+        said("length", pile["length_m"], "m", pile["length_page"]),
+        said("helix", pile["helix_mm"], "mm", pile["helix_page"]),
+    ]
+    missing = pile["length_page"] is None or pile["helix_page"] is None
+    return ("assumed" if missing else "inferred"), "; ".join(parts)
 
 
 def write_boq(rows, path):
@@ -806,6 +890,7 @@ LOST = {
     "openings": "windows and doors",
     "partitions": "interior walls",
     "floor": "upper floor assembly",
+    "specs": "product names in the notes (defaults kept, marked assumed)",
 }
 # What happens instead when a step can't run (default: left out).
 ACTIONS = {
@@ -1040,6 +1125,7 @@ def envelope_takeoff(pdf_path, engine="rules"):
     concrete_kg = beam["kgco2e"] + slab["kgco2e"] if concrete else 0.0
 
     have_table = bool(assemblies)
+    reads = attempt(gaps, "specs", read_specs, pdf_path, default=None)
     # hybrid: the rules always run; Claude is asked only to fill what they
     # couldn't read, and only when a key is set (else plain rules, no gap)
     from embodied_carbon import api
@@ -1195,8 +1281,8 @@ def envelope_takeoff(pdf_path, engine="rules"):
     factors = load_factors()
     lines = []
     for tag, area, frame, ceiling in parts:
-        lines += assembly_lines(tag, assemblies[tag], area, frame, ceiling)
-    lines += opening_lines(openings)
+        lines += assembly_lines(tag, assemblies[tag], area, frame, ceiling, reads)
+    lines += opening_lines(openings, reads)
     for line in lines:
         if line["material"]:
             line["kgco2e"] = line_carbon(line, factors[line["material"]])
@@ -1241,6 +1327,7 @@ def envelope_takeoff(pdf_path, engine="rules"):
         "sheets": index_sheets(pdf_path),
         "concrete_kg": concrete_kg,
         "steel": steel["carbon"] if steel else {},
+        "pile": steel["pile"] if steel else None,
         "api": ai["usage"] if ai else None,
         "ai_reason": ai_reason,
     }

@@ -67,6 +67,7 @@ export interface Report {
   assumed_share: number;
   gaps: Gap[];
   pile_length_m: number;
+  pile_length_page?: number | null;
   area_source: string;
   sheets: { sheet_no: string; title: string; page: number }[];
   categories: Record<string, number>;

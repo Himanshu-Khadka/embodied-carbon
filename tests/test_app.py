@@ -162,3 +162,18 @@ def test_imperial_scale():
     assert scale_in('FLOOR PLAN SCALE: 1/4" = 1\'-0"') == 48
     assert scale_in('SCALE 3/16" = 1\'-0"') == 64
     assert scale_in("1 : 50") == 50
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["AB_ADU_01", "AB_Fourplex_02"])
+def test_swap_rows_point_at_swapped_material(name):
+    # Swaps name rows by index in the boq the report sends (split by floor).
+    r = report_module.build_report(drawings(name), "rules")
+    for swap in r["swaps"]:
+        before = 0.0
+        for i, _ in swap["rows"]:
+            row = r["boq"][i]
+            expected = "concrete" if swap["group"] == "concrete" else swap["group"]
+            assert row["material"] == expected, (swap["id"], row["item"])
+            before += row["kgco2e"]
+        assert before == pytest.approx(swap["before_kg"])

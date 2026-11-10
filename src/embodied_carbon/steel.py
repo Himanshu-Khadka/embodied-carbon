@@ -21,6 +21,7 @@ from embodied_carbon.concrete import (
     view_scale,
 )
 from embodied_carbon.intake import find_sheet
+from embodied_carbon.specs import pile_specs
 
 FACTORS_CSV = Path(__file__).resolve().parents[2] / "data/factors/steel.csv"
 STEEL_KG_M3 = 7850
@@ -36,8 +37,11 @@ BARS = {
 
 # Not on the drawings. Printed with the results; override on the command line.
 STOCK_LENGTH_M = 12.0  # bar length as delivered, sets how many laps a run needs
-PILE_LENGTH_M = 6.0  # designed by the pile supplier from the geotech report
-HELIX_MM = 356  # helix diameter, also supplier designed
+# Pile length and helix are usually left to the pile supplier. They are read
+# from the drawings when written there (pile schedule, notes); these are the
+# fallbacks, marked assumed.
+PILE_LENGTH_M = 6.0
+HELIX_MM = 356
 
 
 def text_of(doc, pdf_path, title):
@@ -211,8 +215,7 @@ def pile_takeoff(doc, pdf_path, notes, pile_length, helix_mm):
         f"S401: cap plate {cap_w}x{cap_l}x{cap_t} mm, {studs} studs {stud_d}x{stud_l} mm"
     )
     notes.append(
-        f"NOT ON DRAWINGS (pile supplier designs): length {pile_length} m, "
-        f"1 helix {helix_mm} mm x {helix_t} mm"
+        f"Pile length {pile_length:g} m, 1 helix {helix_mm:g} mm x {helix_t} mm"
     )
 
     shaft = math.pi * (dia - wall) / 1000 * wall / 1000 * pile_length * STEEL_KG_M3
@@ -240,11 +243,35 @@ def load_factors(path=FACTORS_CSV):
         return {row["material"]: row for row in csv.DictReader(f)}
 
 
-def steel_takeoff(pdf_path, pile_length=PILE_LENGTH_M, helix_mm=HELIX_MM):
+def pile_sizes(pdf_path, pile_length=None, helix_mm=None):
+    """Pile length and helix: given on the command line, else read off the
+    drawings, else the fallback. Each with where it came from: a page
+    number, "given" or None (assumed)."""
+    read = pile_specs(pdf_path)
+
+    def pick(given, found, fallback):
+        if given is not None:
+            return float(given), "given"
+        if found:
+            return found
+        return fallback, None
+
+    length, length_page = pick(pile_length, read["length"], PILE_LENGTH_M)
+    helix, helix_page = pick(helix_mm, read["helix"], HELIX_MM)
+    return {
+        "length_m": length,
+        "length_page": length_page,
+        "helix_mm": helix,
+        "helix_page": helix_page,
+    }
+
+
+def steel_takeoff(pdf_path, pile_length=None, helix_mm=None):
     doc = pymupdf.open(pdf_path)
     notes = []
     rebar = rebar_takeoff(doc, pdf_path, notes)
-    piles = pile_takeoff(doc, pdf_path, notes, pile_length, helix_mm)
+    sizes = pile_sizes(pdf_path, pile_length, helix_mm)
+    piles = pile_takeoff(doc, pdf_path, notes, sizes["length_m"], sizes["helix_mm"])
     factors = load_factors()
     rebar_kg = sum(line["kg"] for line in rebar)
     totals = {"rebar": rebar_kg}
@@ -258,6 +285,7 @@ def steel_takeoff(pdf_path, pile_length=PILE_LENGTH_M, helix_mm=HELIX_MM):
     return {
         "rebar": rebar,
         "piles": piles,
+        "pile": sizes,
         "notes": notes,
         "totals": totals,
         "carbon": carbon,
