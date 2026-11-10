@@ -10,10 +10,16 @@ export function tidy(text: string): string {
   const out = text.replace(/[A-Za-z][A-Za-z&/'-]*/g, (word, at: number) => {
     const before = text[at - 1];
     if (before && /[0-9]/.test(before)) return word; // "600mm", "2x6"
+    if (/[0-9]/.test(text[at + word.length] ?? "")) return word; // codes like "WA01", "R1"
     if (KEEP.has(word)) return word;
     // "I-JOIST" -> "I-joist", "R-12" stays
     const parts = word.split("-");
     return parts.map((p) => (KEEP.has(p) || p.length === 1 ? p : p.toLowerCase())).join("-");
   });
   return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+/** Engine notes shout "NOT ON DRAWINGS"; show them as plain sentences. */
+export function note(text: string): string {
+  return tidy(text.replace(/NOT ON DRAWINGS/g, "not on drawings")).replace(/^not on drawings/, "Not on drawings");
 }

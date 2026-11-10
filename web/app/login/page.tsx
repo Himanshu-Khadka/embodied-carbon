@@ -33,6 +33,7 @@ export default function Login() {
         <form className="start login" onSubmit={submit}>
           <p className="eyebrow">Embodied carbon report</p>
           <h1>Sign in</h1>
+          <p className="lead">Read a drawing set and get its A1–A3 carbon. Ask your team for a login.</p>
           <label>
             Name
             <input name="name" autoComplete="username" required autoFocus />

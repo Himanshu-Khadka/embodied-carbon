@@ -85,6 +85,9 @@ select.inline { width: auto; text-align: left; cursor: pointer; }
 .inline:hover, .inline:focus { border-bottom-color: var(--ink); outline: none; }
 .thumb { border: 1px solid var(--rule); background: var(--plan-paper); }
 .thumb img { display: block; width: 100%; height: 220px; object-fit: contain; }
+.thumb svg { display: block; width: 100%; height: 220px; padding: 12px; }
+.thumb-outline { fill: var(--hover); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.thumb-walls line { stroke: var(--ink-3); stroke-width: 1; }
 .thumb figcaption { font-size: 12px; color: var(--ink-3); padding: 6px 10px; border-top: 1px solid var(--rule); }
 .gaps { margin-top: 24px; font-size: 13px; color: var(--warn); background: var(--warn-bg); padding: 10px 14px; }
 
@@ -315,6 +318,7 @@ table.plain { width: 100%; border-collapse: collapse; }
 /* sign in */
 .login { max-width: 420px; display: grid; gap: 14px; }
 .login h1 { margin-bottom: 8px; }
+.login .lead { margin: -8px 0 8px; font-size: 14px; }
 .login label { display: grid; gap: 4px; font-weight: 500; }
 .login input { font: inherit; border: 1px solid var(--rule); border-radius: 2px; padding: 7px 9px; background: var(--paper); }
 .login input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
@@ -382,3 +386,5 @@ button.tip { cursor: pointer; text-decoration: none; }
 .you-get > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--rule); }
 .you-get dt { font-weight: 600; }
 .you-get dd { color: var(--ink-2); }
+
+@media print { .flash { animation: none; } }

@@ -7,12 +7,14 @@ import { FAMILIES, familyColor, familyOf } from "@/lib/families";
 import { floorOf, floorStops, WHOLE } from "@/lib/floors";
 import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt } from "@/lib/format";
+import { note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, Report } from "@/lib/types";
 import { CommitInput } from "./CommitInput";
 import { Donut, type Slice } from "./Donut";
 import { FinalReport } from "./FinalReport";
 import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
+import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
 
 const JURISDICTIONS = [
@@ -268,13 +270,7 @@ export function Results({ report: R }: { report: Report }) {
             </dd>
           </div>
         </dl>
-        {R.plans[0] && (
-          <figure className="thumb">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={R.plans[0].image} alt={R.plans[0].title} />
-            <figcaption>{R.plans[0].title}</figcaption>
-          </figure>
-        )}
+        {R.plans[0] && <PlanThumb plan={R.plans[0]} />}
       </div>
 
       {R.gaps.length > 0 && (
@@ -453,7 +449,7 @@ export function Results({ report: R }: { report: Report }) {
           <summary>Method notes ({R.notes.length})</summary>
           <ul>
             {R.notes.map((n, i) => (
-              <li key={i}>{n}</li>
+              <li key={i}>{note(n)}</li>
             ))}
           </ul>
         </details>
@@ -461,7 +457,7 @@ export function Results({ report: R }: { report: Report }) {
           <summary>Not counted ({R.not_counted.length})</summary>
           <ul>
             {R.not_counted.map((n, i) => (
-              <li key={i}>{n}</li>
+              <li key={i}>{tidy(n)}</li>
             ))}
           </ul>
         </details>
