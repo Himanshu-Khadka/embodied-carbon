@@ -208,8 +208,7 @@ table.plain { width: 100%; border-collapse: collapse; }
 .block { display: block; }
 .src-cell { white-space: nowrap; }
 .src-cell .audit { text-align: left; }
-.src-cell .audit:has(.why) { flex-direction: column; gap: 2px; align-items: flex-start; }
-.audit .why { color: var(--warn); white-space: normal; max-width: 190px; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.audit .why { color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 200px; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
 
 /* loading screen */
 .loading { max-width: 1120px; margin: 0 auto; background: var(--paper); padding: 56px 64px 64px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
@@ -334,3 +333,46 @@ button.tip { cursor: pointer; text-decoration: none; }
 .tip:hover::after, .tip:focus-visible::after { opacity: 1; transform: none; transition-delay: 0.25s; }
 @media (prefers-reduced-motion: reduce) { .tip::after { transition: none; } }
 @media print { .tip { text-decoration: none; } .tip::after { display: none; } }
+
+/* materials grouped by building element: one summary row per element, rows fold under it */
+.bom tr.group td { padding-top: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ink-3); background: var(--paper); }
+.bom tr.group.open td { border-bottom-color: var(--rule); }
+.bom tbody tr.group:hover { background: var(--hover); }
+.fold { display: inline-flex; align-items: baseline; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+.fold:disabled { cursor: default; color: inherit; }
+.fold b { font-weight: 600; font-size: 15px; }
+.fold .sw { margin-right: 0; }
+.chev { width: 7px; height: 7px; border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); transform: rotate(-45deg); transition: transform 120ms; align-self: center; }
+.fold[aria-expanded="true"] .chev { transform: rotate(45deg) translate(-2px, -2px); }
+.fold:disabled .chev { visibility: hidden; }
+.bom td.item { padding-left: 37px; }
+.bom th:first-child { padding-left: 37px; }
+.bom tr.trail td { padding-left: 37px; }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+@media print { .chev { display: none; } .audit .why { white-space: normal; max-width: none; } .bom td.item, .bom th:first-child { padding-left: 0; } }
+
+/* live totals: pinned to the top of the window once the headline figures scroll away */
+.totals { position: fixed; top: 0; left: 50%; z-index: 30; width: min(1120px, 100%); transform: translate(-50%, -100%); display: flex; align-items: baseline; gap: 20px; padding: 12px 64px; font-size: 13px; background: var(--paper); border-bottom: 2px solid var(--rule-strong); visibility: hidden; transition: transform 160ms ease-out, visibility 0s 160ms; white-space: nowrap; }
+.totals.shown { transform: translate(-50%, 0); visibility: visible; transition: transform 160ms ease-out; }
+.totals b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.totals > span { flex-shrink: 0; }
+.totals > .totals-name { flex-shrink: 1; min-width: 8ch; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.totals .spacer { flex: 1; }
+.totals .btn { align-self: center; }
+/* a figure that just changed: a short highlight so the eye finds it */
+.flash { animation: flash 900ms ease-out; border-radius: 2px; }
+@keyframes flash { from { background: var(--warn-bg); box-shadow: 0 0 0 3px var(--warn-bg); } to { background: transparent; box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .totals, .totals.shown { transition: none; } .flash { animation: none; } }
+.bom { table-layout: fixed; }
+.bom .c-item { width: auto; }
+.bom .c-floor { width: 84px; }
+.bom .c-mat { width: 150px; }
+.bom .c-qty { width: 116px; }
+.bom .c-kg { width: 80px; }
+.bom .c-share { width: 60px; }
+.bom .c-src { width: 220px; }
+.bom td.src-cell { overflow: hidden; }
+.bom .src-cell .audit { max-width: 100%; }
+.bom .audit .why { min-width: 0; max-width: none; }
+.bom td.item { overflow-wrap: anywhere; }
+.bom tr.group td:first-child { white-space: nowrap; }

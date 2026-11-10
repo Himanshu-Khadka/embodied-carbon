@@ -1,11 +1,13 @@
 "use client";
 
-import { forwardRef, Fragment, useMemo, useState } from "react";
-import { elementOf } from "@/lib/elements";
+import { forwardRef, Fragment, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
+import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
 import { familyColor, familyOf } from "@/lib/families";
 import { floorOf, sourcesOf } from "@/lib/floors";
 import { type Focus, matches } from "@/lib/focus";
 import { fmt } from "@/lib/format";
+import { tidy } from "@/lib/text";
 import type { Report } from "@/lib/types";
 import { CommitInput } from "./CommitInput";
 
@@ -19,7 +21,7 @@ export function why(r: { note?: string; source?: string }): string {
   return text.replace(/\s+/g, " ").replace(/NOT ON DRAWINGS/g, "not on drawings").replace(/^not/, "Not").trim();
 }
 
-type SortKey = "kg" | "element" | "item";
+type SortKey = "kg" | "item";
 
 interface Props {
   report: Report;
@@ -47,6 +49,19 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
   const [open, setOpen] = useState<Set<number>>(new Set());
   const toggle = (i: number) => setOpen((o) => (o.has(i) ? new Set([...o].filter((x) => x !== i)) : new Set([...o, i])));
   const edits = p.qty.filter((v, i) => v !== R.boq[i].qty).length;
+  // rows are grouped by building element; groups start folded so the table reads as a summary
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true)); // the printed report lists every row
+    const after = () => setPrinting(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
+  }, []);
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -59,13 +74,39 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
       });
     const by: Record<SortKey, (a: number, b: number) => number> = {
       kg: (a, b) => p.kg[b] - p.kg[a],
-      element: (a, b) => elementOf(R.boq[a].category).label.localeCompare(elementOf(R.boq[b].category).label) || p.kg[b] - p.kg[a],
-      item: (a, b) => R.boq[a].item.localeCompare(R.boq[b].item),
+      item: (a, b) => tidy(R.boq[a].item).localeCompare(tidy(R.boq[b].item)),
     };
     return idx.sort(by[sort]);
   }, [R, p.rows, p.pin, p.kg, q, sort]);
 
   const shown = visible.reduce((a, i) => a + p.kg[i], 0);
+  const groups = useMemo(() => {
+    const by = new Map<string, number[]>();
+    for (const i of visible) {
+      const id = elementOf(R.boq[i].category).id;
+      by.set(id, [...(by.get(id) ?? []), i]);
+    }
+    return [...by.entries()]
+      .map(([id, idx]) => {
+        const el = ELEMENTS.find((e) => e.id === id) ?? { id: "other", label: "Other", parts: [] };
+        return {
+          id,
+          label: el.label,
+          color: elementColor(el),
+          idx,
+          kg: idx.reduce((a, i) => a + p.kg[i], 0),
+          assumed: idx.filter((i) => R.boq[i].status === "assumed").length,
+          edited: idx.filter((i) => p.qty[i] !== R.boq[i].qty).length,
+        };
+      })
+      .sort((a, b) => b.kg - a.kg);
+  }, [R, visible, p.kg, p.qty]);
+  // a search or a chart filter opens every group it leaves
+  const forced = printing || !!q.trim() || !!p.pin;
+  const isUnfolded = (id: string) => forced || unfolded.has(id);
+  const allOpen = groups.every((g) => isUnfolded(g.id));
+  const fold = (id: string) =>
+    setUnfolded((u) => (u.has(id) ? new Set([...u].filter((x) => x !== id)) : new Set([...u, id])));
   const head = (key: SortKey, label: string, cls = "") => (
     <th className={cls} aria-sort={sort === key ? (key === "kg" ? "descending" : "ascending") : undefined}>
       <button onClick={() => setSort(key)}>{label}</button>
@@ -101,6 +142,11 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {!forced && groups.length > 0 && (
+          <button className="link" onClick={() => setUnfolded(allOpen ? new Set() : new Set(groups.map((g) => g.id)))}>
+            {allOpen ? "Fold all" : "Show all rows"}
+          </button>
+        )}
         {edits > 0 && (
           <button className="link" onClick={p.onReset}>
             Undo {edits} edit{edits > 1 ? "s" : ""}
@@ -111,11 +157,19 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
         </button>
       </div>
       <table className="plain bom">
+        <colgroup>
+          <col className="c-item" />
+          <col className="c-floor" />
+          <col className="c-mat" />
+          <col className="c-qty" />
+          <col className="c-kg" />
+          <col className="c-share" />
+          <col className="c-src" />
+        </colgroup>
         <thead>
           <tr>
-            {head("element", "Element")}
-            <th>Floor</th>
             {head("item", "Item")}
+            <th>Floor</th>
             <th>Material</th>
             <th className="r">Quantity</th>
             {head("kg", "kgCO₂e", "r")}
@@ -126,12 +180,32 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
         <tbody>
           {visible.length === 0 && (
             <tr>
-              <td colSpan={8} className="muted empty">
+              <td colSpan={7} className="muted empty">
                 No rows match.
               </td>
             </tr>
           )}
-          {visible.map((i) => {
+          {groups.map((g) => (
+            <Fragment key={g.id}>
+              <tr className={`group${isUnfolded(g.id) ? " open" : ""}`}>
+                <td colSpan={4}>
+                  <button className="fold" aria-expanded={isUnfolded(g.id)} onClick={() => fold(g.id)} disabled={forced}>
+                    <span className="chev" aria-hidden />
+                    <i className="sw" style={{ background: g.color }} />
+                    <b>{g.label}</b>
+                    <span className="muted">
+                      {g.idx.length} row{g.idx.length > 1 ? "s" : ""}
+                      {g.edited > 0 && ` · ${g.edited} edited`}
+                    </span>
+                  </button>
+                </td>
+                <td className="r num">
+                  <b>{fmt(g.kg)}</b>
+                </td>
+                <td className="r num">{fmt((100 * g.kg) / (p.total || 1), 1)}%</td>
+                <td className="small">{g.assumed > 0 ? <span className="st assumed">{g.assumed} assumed</span> : <span className="muted">all from drawings</span>}</td>
+              </tr>
+              {isUnfolded(g.id) && g.idx.map((i) => {
             const r = R.boq[i];
             const fam = familyOf(r.material);
             const on = !!p.hover && p.hover.row == null && (p.hover.element || p.hover.family) && matches(R, i, p.hover);
@@ -144,12 +218,11 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   onPointerEnter={() => p.onHover({ row: i })}
                   onPointerLeave={() => p.onHover(null)}
                 >
-                  <td className="muted">{elementOf(r.category).label}</td>
-                  <td className="muted nowrap">{floorOf(R, i)}</td>
-                  <td title={[r.assembly, r.note].filter(Boolean).join(" · ")}>
-                    {r.item}
+                  <td className="item" title={[r.item, r.assembly, r.note].filter(Boolean).join(" · ")}>
+                    {tidy(r.item)}
                     {p.swapped.has(i) && <span className="tag">swapped</span>}
                   </td>
+                  <td className="muted nowrap">{floorOf(R, i)}</td>
                   <td className="nowrap">
                     <i className="sw" style={{ background: familyColor(fam) }} />
                     {fam.label}
@@ -187,7 +260,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                 </tr>
                 {isOpen && (
                   <tr className="trail">
-                    <td colSpan={8}>
+                    <td colSpan={7}>
                       <dl>
                         {r.status === "assumed" && (
                         <>
@@ -195,6 +268,10 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                           <dd>{why(r)}</dd>
                         </>
                       )}
+                      <dt>As drawn</dt>
+                        <dd>
+                          {r.item}
+                        </dd>
                       <dt>From</dt>
                         <dd>
                           {src.length
@@ -234,10 +311,12 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
               </Fragment>
             );
           })}
+            </Fragment>
+          ))}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={5}>{p.pin || q || p.floor ? `${visible.length} of ${R.boq.length} rows` : `${R.boq.length} rows`}</td>
+            <td colSpan={4}>{p.pin || q || p.floor ? `${visible.length} of ${R.boq.length} rows` : `${R.boq.length} rows`}</td>
             <td className="r num">{fmt(shown)}</td>
             <td className="r num">{fmt((100 * shown) / (p.total || 1), 1)}%</td>
             <td />
