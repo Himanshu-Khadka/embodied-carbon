@@ -203,6 +203,19 @@ export function Results({ report: R }: { report: Report }) {
               <b className={flash} key={Math.round(s.total)}>{fmt(s.total)}</b> kgCO₂e
             </dd>
           </div>
+          {R.range && R.range.high_kg - R.range.low_kg >= 1 && (
+            <div>
+              <dt
+                className="tip"
+                data-tip={`Where the drawings leave the product open, the total with the lowest and highest product we have an EPD for. Low: ${[...new Set(R.range.lines.map((x) => x.low[0]))].join(", ")}. High: ${[...new Set(R.range.lines.map((x) => x.high[0]))].join(", ")}. Before your edits and swaps.`}
+              >
+                Range
+              </dt>
+              <dd>
+                <b className="num">{fmt(R.range.low_kg)}</b> to <b className="num">{fmt(R.range.high_kg)}</b> kgCO₂e
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
             <dd>

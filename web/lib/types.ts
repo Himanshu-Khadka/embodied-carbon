@@ -65,6 +65,9 @@ export interface Report {
   floor_area_m2: number;
   intensity: number | null;
   assumed_share: number;
+  // low/high over products the drawings leave open (engine ranges.py)
+  range?: { low_kg: number; high_kg: number; fixed_kg: number; lines: { row: number; item: string; role: string; kg: number; low: [string, number]; high: [string, number] }[] };
+  profile?: { name: string; changed: string[] };
   gaps: Gap[];
   pile_length_m: number;
   pile_length_page?: number | null;
