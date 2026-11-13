@@ -16,7 +16,7 @@ export function proxy(req: NextRequest) {
 }
 
 // /api/analyze checks the session itself: proxy buffers request bodies and cuts them at 10 MB,
-// which breaks drawing-set uploads.
+// which breaks drawing-set uploads. The public API (/api/v1, /api/mcp) uses API keys, not the session.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/analyze).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/analyze|api/v1|api/mcp).*)"],
 };
