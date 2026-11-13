@@ -21,7 +21,7 @@ from shapely.ops import unary_union
 
 from embodied_carbon import wallnet
 from embodied_carbon.concrete import PT_TO_MM, dimension_values_mm, view_scale
-from embodied_carbon.intake import find_sheet, floor_plans
+from embodied_carbon.intake import find_sheet, floor_plans, view_page
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.wallnet import drawing_segments
@@ -42,11 +42,12 @@ DEFAULT_STOREY_M = 2.7  # 2.4 m ceiling + floor depth, when no level markers
 # Gap that still counts as the same building when grouping wall pieces
 # (doors and windows are closed later; details sit further away).
 CLUSTER_MM = 400
+SPIKE_MM = 600  # narrower parts of a non-CMHC outline are marks, not building
 
 
 def wall_stroke(page):
     """Line weight of the cut walls: CMHC sets use 1.42 pt; otherwise the
-    heaviest black weight that draws a lot of line (walls are the boldest
+    heaviest black weight that draws a tenth or more of the black line (walls are the boldest
     long lines on a plan)."""
     lengths = Counter()
     for drawing in page.get_drawings():
@@ -60,7 +61,7 @@ def wall_stroke(page):
     if lengths[WALL_STROKE] > 0:
         return WALL_STROKE
     total = sum(lengths.values())
-    heavy = [w for w, n in lengths.items() if w >= 0.5 and n > 0.05 * total]
+    heavy = [w for w, n in lengths.items() if w >= 0.5 and n > 0.10 * total]
     if not heavy:
         raise ValueError("no heavy wall lines found on the plan")
     return max(heavy)
@@ -192,6 +193,14 @@ def exterior_outline(page, mm_per_pt):
     # a thin neck (e.g. a stray line hugging the house) can split the shrunk
     # outline; the house is the biggest piece
     outline = max(getattr(outline, "geoms", [outline]), key=lambda g: g.area)
+    if not cmhc:
+        # Section marks and grid bubbles drawn in the wall weight can stick
+        # out of the outline as narrow spikes: cut off anything under 600 mm
+        # wide (no real bump-out is that thin).
+        trim = SPIKE_MM / 2 / mm_per_pt
+        opened = outline.buffer(-trim, join_style=2).buffer(trim, join_style=2)
+        if not opened.is_empty:
+            outline = max(getattr(opened, "geoms", [opened]), key=lambda g: g.area)
     return outline.simplify(100 / mm_per_pt)
 
 
@@ -332,8 +341,8 @@ def wall_takeoff(pdf_path):
 
     storeys = []
     for (index, title, view), (height, source) in zip(plans, heights):
-        page = doc[index]
-        mm_per_pt = PT_TO_MM * view_scale(page, view)
+        mm_per_pt = PT_TO_MM * view_scale(doc[index], view)
+        page, where = view_page(doc, index, view, title)
         outline = exterior_outline(page, mm_per_pt)
         fixed = calibrate(page, outline, mm_per_pt)
         if fixed:
@@ -343,7 +352,7 @@ def wall_takeoff(pdf_path):
         perimeter = outline.length * mm_per_pt / 1000
         storeys.append(
             {
-                "plan": f"page {index + 1} ({title})",
+                "plan": f"page {index + 1} ({title})" + (f", {where}" if where else ""),
                 "page_index": index,
                 "outline_pt": list(outline.exterior.coords),
                 "floor": view.split()[0],

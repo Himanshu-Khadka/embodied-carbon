@@ -151,7 +151,7 @@ def outline_roof(pdf_path, index, title):
     300 mm is assumed. Slope = the 'N:12' note in the set, else flat. A
     sloped roof is taken as a gable over the short side (assumed)."""
     from embodied_carbon.concrete import dimension_values_mm
-    from embodied_carbon.intake import floor_plans
+    from embodied_carbon.intake import floor_plans, view_page
     from embodied_carbon.walls import exterior_outline
 
     doc = pymupdf.open(pdf_path)
@@ -159,13 +159,14 @@ def outline_roof(pdf_path, index, title):
     if not plans:
         doc.close()
         raise ValueError("no floor plan to take the roof outline from")
-    top_index, _, view = plans[-1]
-    top = doc[top_index]
-    mm_per_pt = PT_TO_MM * view_scale(top, view)
+    top_index, top_title, view = plans[-1]
+    mm_per_pt = PT_TO_MM * view_scale(doc[top_index], view)
+    top, _ = view_page(doc, top_index, view, top_title)
     outline = exterior_outline(top, mm_per_pt)
     x0, y0, x1, y1 = outline.bounds
     sides = sorted(((x1 - x0) * mm_per_pt / 1000, (y1 - y0) * mm_per_pt / 1000))
-    written = sorted({v / 1000 for v, _ in dimension_values_mm(doc[index])})
+    roof_view, _ = view_page(doc, index, "ROOF PLAN", title)
+    written = sorted({v / 1000 for v, _ in dimension_values_mm(roof_view)})
     overhang, source = DEFAULT_OVERHANG_M, "300 mm overhang ASSUMED (not on drawings)"
     for side in reversed(sides):
         longer = [v for v in written if side + 0.1 < v <= side + 1.3]

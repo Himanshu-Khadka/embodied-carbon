@@ -154,11 +154,40 @@ def generic_index(doc):
             and not t.startswith(LABELS)
         ]
         if titles and record["sheet_no"]:
-            record["title"] = max(titles)[1]
+            record["title"] = joined_title(lines, max(titles))
         scales = [t for _, t, _ in lines if SCALE_TEXT.search(t)]
         if scales:
             record["scale"] = SCALE_TEXT.search(scales[0]).group(0)
     return records
+
+
+def joined_title(lines, top):
+    """A title set over two lines ("FOUNDATION, FLOOR" / "AND ROOF PLANS"):
+    the biggest line plus the lines right after it in the same type size."""
+    size, text = top
+    parts, last = [], None
+    for s, t, rect in lines:
+        if abs(s - size) > 0.3:
+            continue
+        gap = max(rect.x0 - last.x1, last.x0 - rect.x1, rect.y0 - last.y1,
+                  last.y0 - rect.y1) if parts else 0
+        if gap > 2 * size:
+            break
+        if t == text or parts:
+            parts.append(t)
+            last = rect
+    return " ".join(parts) or text
+
+
+def plan_views(title):
+    """View names on a sheet that holds several: "FOUNDATION, FLOOR AND ROOF
+    PLANS" -> ["FOUNDATION PLAN", "FLOOR PLAN", "ROOF PLAN"]. [] otherwise."""
+    match = re.fullmatch(r"(.+?)\s+PLANS", title)
+    if not match:
+        return []
+    names = [n.strip() for n in re.split(r",|&|\bAND\b", match.group(1))]
+    names = [n for n in names if n]
+    return [f"{n} PLAN" for n in names] if len(names) > 1 else []
 
 
 # Other names offices give the same sheet (CMHC name first).
@@ -194,6 +223,10 @@ def find_sheet(pdf_path, title_start, discipline="A"):
         for sheet in index_sheets(pdf_path):
             if sheet["title"].startswith(name):
                 return sheet["page"] - 1, sheet["title"]
+    # One sheet with several plans ("FOUNDATION, FLOOR AND ROOF PLANS").
+    for sheet in index_sheets(pdf_path):
+        if any(v.startswith(title_start) for v in plan_views(sheet["title"])):
+            return sheet["page"] - 1, sheet["title"]
     found = page_with_heading(pdf_path, title_start)
     if found is not None:
         return found, title_start
@@ -249,6 +282,78 @@ def floor_plans(pdf_path):
         else:
             break
     return plans
+
+
+def view_regions(page):
+    """Areas of the sheet holding one drawing each, in reading order
+    (top row first, left to right). A view is a group of drawn lines
+    that touch (within 1 pt); the biggest groups are the views, small ones
+    are keys and stray marks. The title block strips are left out."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    width, height = page.rect.width, page.rect.height
+    shapes = []
+    for drawing in page.get_drawings():
+        r = drawing["rect"]
+        if r.width > 0.5 * width or r.height > 0.5 * height:
+            continue  # sheet border
+        if r.x0 > 0.78 * width or (r.y0 > 0.80 * height and r.x0 > 0.5 * width):
+            continue  # title block
+        shapes.append(box(r.x0, r.y0, r.x1 + 0.01, r.y1 + 0.01).buffer(1))
+    if not shapes:
+        return []
+    groups = unary_union(shapes)
+    groups = [pymupdf.Rect(g.bounds) for g in getattr(groups, "geoms", [groups])]
+    biggest = max(r.get_area() for r in groups)
+    views = [r for r in groups if r.get_area() >= 0.15 * biggest]
+    rows = []
+    for r in sorted(views, key=lambda r: r.y0):
+        centre = (r.y0 + r.y1) / 2
+        if rows and centre < max(v.y1 for v in rows[-1]):
+            rows[-1].append(r)
+        else:
+            rows.append([r])
+    return [r for row in rows for r in sorted(row, key=lambda r: r.x0)]
+
+
+def view_page(doc, index, view, title):
+    """The page to measure one view on. Usually the sheet itself; when the
+    sheet holds several plans (its title names them), a copy of the sheet
+    with everything outside that view removed. The views are matched to the
+    title's names in reading order, the biggest drawings first (smaller
+    ones are details). Returns (page, note)."""
+    page = doc[index]
+    views = plan_views(title)
+    names = [v for v in views if v.startswith(view) or view.startswith(v)]
+    if not names:
+        return page, ""
+    regions = view_regions(page)
+    if len(regions) < len(views):
+        return page, ""
+    keep = sorted(regions, key=lambda r: -r.get_area())[: len(views)]
+    regions = [r for r in regions if r in keep]
+    region = regions[views.index(names[0])]
+    copy = pymupdf.open()
+    copy.insert_pdf(doc, from_page=index, to_page=index)
+    part = copy[0]
+    full = part.rect
+    for strip in (
+        pymupdf.Rect(full.x0, full.y0, region.x0, full.y1),
+        pymupdf.Rect(region.x1, full.y0, full.x1, full.y1),
+        pymupdf.Rect(full.x0, full.y0, full.x1, region.y0),
+        pymupdf.Rect(full.x0, region.y1, full.x1, full.y1),
+    ):
+        if not strip.is_empty:
+            part.add_redact_annot(strip)
+    part.apply_redactions(
+        images=pymupdf.PDF_REDACT_IMAGE_NONE,
+        graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+        text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+    )
+    number = views.index(names[0]) + 1
+    note = f"view {number} of {len(views)} on the sheet (reading order)"
+    return part, note
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import pytest
 
 from embodied_carbon.concrete import scale_from_dimensions
 from embodied_carbon.fonts import readable
-from embodied_carbon.intake import floor_plans, index_sheets
+from embodied_carbon.intake import floor_plans, index_sheets, plan_views
 from embodied_carbon.walls import wall_takeoff
 
 PUBLIC = Path(__file__).resolve().parents[1] / "data/raw/public"
@@ -33,6 +33,18 @@ def test_title_blocks_without_cmhc_labels():
     assert titles["A2"] == "FOUNDATION PLAN"
     assert titles["A3"] == "FLOOR PLAN"
     assert titles["A4"] == "ROOF PLAN"
+
+
+def test_title_over_two_lines():
+    sheets = index_sheets(public("toronto/9659-GSH-0.pdf"))
+    titles = {s["sheet_no"]: s["title"] for s in sheets}
+    assert titles["A2"] == "FOUNDATION, FLOOR AND ROOF PLANS"
+
+
+def test_plan_views_from_title():
+    assert plan_views("FOUNDATION, FLOOR AND ROOF PLANS") == [
+        "FOUNDATION PLAN", "FLOOR PLAN", "ROOF PLAN"]
+    assert plan_views("FLOOR PLANS") == []
 
 
 def test_garbled_font_and_numbered_sheets():
@@ -59,6 +71,7 @@ def test_ground_plan_called_just_floor_plan():
         ("toronto/9671-G2H-0.pdf", 53.5),  # 36' x 16'
         ("toronto/9602-LSH-0.pdf", 58.8),  # 9982 x 5893
         ("toronto/95ac-L2H-0.pdf", 108.2),  # two storeys
+        ("toronto/9659-GSH-0.pdf", 23.8),  # 16' x 16', three plans on one sheet
     ],
 )
 def test_floor_area_matches_written_dimensions(name, area_m2):
