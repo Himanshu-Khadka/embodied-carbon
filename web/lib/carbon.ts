@@ -5,13 +5,16 @@ import { FAMILIES, type Family, familyOf } from "./families";
 import { floorOf } from "./floors";
 import type { ActiveSwaps, Facts, Report, Status } from "./types";
 
-/** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps. */
-export function rowKg(r: Report, qty: number[], active: ActiveSwaps, withSwaps = true): number[] {
+/** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps.
+ * `picks` (row -> multiplier) are products chosen for layers the drawings leave
+ * open; a pick replaces the product, so a swap on the same row is ignored. */
+export function rowKg(r: Report, qty: number[], active: ActiveSwaps, withSwaps = true, picks: Record<number, number> = {}): number[] {
   const swapAfter: Record<number, number> = {};
   if (withSwaps)
     for (const s of r.swaps)
       if (active[s.group] === s.id)
         for (const [i, kg] of s.rows) swapAfter[i] = kg / r.boq[i].kgco2e;
+  for (const [i, f] of Object.entries(picks)) swapAfter[+i] = f;
   return r.boq.map((row, i) => {
     const base =
       row.kg_per_unit != null
@@ -25,10 +28,10 @@ export function rowKg(r: Report, qty: number[], active: ActiveSwaps, withSwaps =
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
-export function summarize(r: Report, qty: number[], active: ActiveSwaps, byAssembly: boolean) {
-  const kg = rowKg(r, qty, active);
+export function summarize(r: Report, qty: number[], active: ActiveSwaps, byAssembly: boolean, picks: Record<number, number> = {}) {
+  const kg = rowKg(r, qty, active, true, picks);
   const total = sum(kg);
-  const before = sum(rowKg(r, qty, active, false));
+  const before = sum(rowKg(r, qty, active, false, picks));
   const cats: Record<string, number> = {};
   const groups: Record<string, number> = {};
   const byStatus: Record<Status, number> = { measured: 0, inferred: 0, assumed: 0 };
@@ -39,7 +42,7 @@ export function summarize(r: Report, qty: number[], active: ActiveSwaps, byAssem
     byStatus[row.status] = (byStatus[row.status] ?? 0) + kg[i];
   });
   const swapped = new Set<number>();
-  for (const s of r.swaps) if (active[s.group] === s.id) s.rows.forEach(([i]) => swapped.add(i));
+  for (const s of r.swaps) if (active[s.group] === s.id) s.rows.forEach(([i]) => i in picks || swapped.add(i));
   const byValue = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]);
   return {
     kg,
@@ -66,8 +69,8 @@ export function withFloorArea(r: Report, qty: number[], area: number): number[] 
   return r.boq.map((row, i) => (row.material === "benchmark" ? (area > 0 ? area : row.qty) : qty[i]));
 }
 
-export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts): string {
-  const kg = rowKg(r, qty, active);
+export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts, picks: Record<number, number> = {}): string {
+  const kg = rowKg(r, qty, active, true, picks);
   const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const head = ["category", "assembly", "item", "qty", "unit", "material", "kgco2e", "status", "edited", "floor", "sheets", "pdf pages", "source", "note", "factor"];
   const lines = [head.join(",")].concat(

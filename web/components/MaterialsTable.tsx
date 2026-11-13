@@ -40,6 +40,7 @@ interface Props {
   onQty: (i: number, v: string) => void;
   onReset: () => void;
   onCsv: () => void;
+  locate?: (i: number) => (() => void) | undefined; // show the row's walls on the drawing
 }
 
 export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsTable(p, ref) {
@@ -286,6 +287,16 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                         </dd>
                         <dt>How</dt>
                         <dd>{[r.by === "ai" && "read by AI from the sheet named", r.source, r.assembly && `assembly ${r.assembly}`, r.note].filter(Boolean).join(" · ") || r.status}</dd>
+                        {p.locate?.(i) && (
+                          <>
+                            <dt>Drawing</dt>
+                            <dd>
+                              <button className="link" onClick={p.locate(i)}>
+                                Show these walls on the drawing
+                              </button>
+                            </dd>
+                          </>
+                        )}
                         <dt>Quantity</dt>
                         <dd className="num">
                           {fmt(r.qty, 2)} {r.unit} on the drawings

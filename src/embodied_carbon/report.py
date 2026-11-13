@@ -15,14 +15,14 @@ from pathlib import Path
 import pymupdf
 
 from embodied_carbon.envelope import envelope_takeoff
-from embodied_carbon.floors import split_by_floor
+from embodied_carbon.floors import split_by_floor, storey_name
 from embodied_carbon.fonts import readable
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.ranges import carbon_range
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 17  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 18  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -34,9 +34,61 @@ def file_hash(pdf_path):
     return h.hexdigest()
 
 
-def plan_view(doc, page_index, outline_pt, faces_pt):
-    """PNG of the plan around the building, plus the outline and interior
-    wall faces in that image's pixels."""
+def outline_edges(outline_pt, m_per_pt):
+    """Sides of the outline, straight runs joined: (a, b, metres)."""
+    pts = [tuple(p) for p in outline_pt]
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    # drop corners where the outline carries straight on
+    keep = []
+    n = len(pts)
+    for i, (x, y) in enumerate(pts):
+        (px_, py_), (nx, ny) = pts[i - 1], pts[(i + 1) % n]
+        cross = (x - px_) * (ny - y) - (y - py_) * (nx - x)
+        if n < 4 or abs(cross) > 1e-6 * max(1.0, abs(nx - px_) + abs(ny - py_)) ** 2:
+            keep.append((x, y))
+    edges = []
+    for i, a in enumerate(keep):
+        b = keep[(i + 1) % len(keep)]
+        metres = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 * m_per_pt
+        if metres >= 0.1:
+            edges.append((a, b, metres))
+    return edges
+
+
+def plan_walls(outline_pt, perimeter_m, wall_type, pieces_pt, mm_per_pt):
+    """Every wall the takeoff measured on a plan, in PDF points, with its
+    length: outline sides (exterior) and paired face lines (interior)."""
+    length_pt = sum(
+        ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+        for a, b in zip(outline_pt, outline_pt[1:] + outline_pt[:1])
+        if tuple(a) != tuple(b)
+    )
+    walls = []
+    if length_pt:
+        for a, b, metres in outline_edges(outline_pt, perimeter_m / length_pt):
+            walls.append(
+                {"kind": "exterior", "type": wall_type, "pt": [a, b], "length_m": metres}
+            )
+    for horizontal, c, a0, a1, gap, kind in pieces_pt or []:
+        if (a1 - a0) * mm_per_pt < 250:
+            continue  # stubs and line joins: counted, too small to click
+        a, b = ((a0, c), (a1, c)) if horizontal else ((c, a0), (c, a1))
+        walls.append(
+            {
+                "kind": "interior",
+                "type": kind,
+                "pt": [a, b],
+                "length_m": (a1 - a0) * mm_per_pt / 1000,
+                "thickness_mm": round(gap),
+            }
+        )
+    return walls
+
+
+def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
+    """PNG of the plan around the building, plus the outline, interior
+    wall faces and each measured wall in that image's pixels."""
     page = doc[page_index]
     xs = [x for x, _ in outline_pt]
     ys = [y for _, y in outline_pt]
@@ -44,13 +96,14 @@ def plan_view(doc, page_index, outline_pt, faces_pt):
     clip = pymupdf.Rect(
         min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin
     )
-    zoom = IMAGE_WIDTH_PX / clip.width
     # Drawing coordinates are in the unrotated page space; map them the way
-    # the page is shown.
+    # the page is shown. The clip is given in shown space too.
     m = page.rotation_matrix
     shown = clip * m
     shown.normalize()
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip)
+    shown &= page.rect  # the pixmap stops at the page edge
+    zoom = IMAGE_WIDTH_PX / shown.width
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=shown)
 
     def px(x, y):
         p = pymupdf.Point(x, y) * m
@@ -70,6 +123,11 @@ def plan_view(doc, page_index, outline_pt, faces_pt):
         "height": pix.height,
         "outline": [px(x, y) for x, y in outline_pt],
         "faces": faces,
+        "walls": [
+            {k: v for k, v in w.items() if k != "pt"}
+            | {"id": f"{page_index}-{i}", "line": px(*w["pt"][0]) + px(*w["pt"][1])}
+            for i, w in enumerate(walls)
+        ],
     }
 
 
@@ -91,21 +149,37 @@ def build_report(pdf_path, engine="hybrid"):
 
     doc = pymupdf.open(pdf_path)
     storeys = r["walls"]["storeys"] if r["walls"] else []
-    partitions = {s["page_index"]: s for s in r["partitions"]["storeys"]}
+    inner = r["partitions"]["storeys"] if r["partitions"] else []
+    by_page = {s["page_index"]: s for s in inner}
     plans = []
-    for s in storeys:
-        p = partitions.get(s["page_index"], {})
-        view = plan_view(doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}))
+    for k, s in enumerate(storeys):
+        # same plans in the same order; pages alone can hold two views
+        same = len(inner) == len(storeys)
+        p = inner[k] if same else by_page.get(s["page_index"], {})
+        walls = plan_walls(
+            s["outline_pt"],
+            s["perimeter_m"],
+            s.get("wall_type"),
+            p.get("pieces_pt"),
+            p.get("mm_per_pt", 0.0),
+        )
+        view = plan_view(
+            doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}), walls
+        )
         plans.append(
             view
             | {
                 "title": s["plan"],
                 "floor": s["floor"],
+                "storey": storey_name(s["floor"]),  # floor name the BoQ rows use
                 "perimeter_m": s["perimeter_m"],
                 "floor_area_m2": s["floor_area_m2"],
                 "height_m": s["height_m"],
                 "height_source": s["height_source"],
                 "interior_m": p.get("length_m", 0.0),
+                # interior metres per wall type, as counted (pieces can differ)
+                "interior_by_type_m": p.get("lengths_m", {}),
+                "page": s["page_index"] + 1,
             }
         )
     doc.close()

@@ -9,7 +9,9 @@ import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, Report } from "@/lib/types";
+import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
 import { CommitInput } from "./CommitInput";
+import { DrawingPanel, type DrawingPick } from "./DrawingPanel";
 import { Donut, type Slice } from "./Donut";
 import { FinalReport } from "./FinalReport";
 import { FloorSlider, type Stop } from "./FloorSlider";
@@ -48,6 +50,28 @@ export function Results({ report: R }: { report: Report }) {
   const [floorTab, setFloorTab] = useState(0);
   const [floorIx, setFloorIx] = useState(0); // 0 = whole house
   const tableRef = useRef<HTMLElement>(null);
+  // drawing panel: the plan shown, the wall picked, wall lengths and products the user changed
+  const [panel, setPanel] = useState(R.plans.length > 0);
+  const [planIx, setPlanIx] = useState(0);
+  const [drawPick, setDrawPick] = useState<DrawingPick | null>(null);
+  const [wallEdits, setWallEdits] = useState<WallEdits>({});
+  const [picks, setPicks] = useState<Picks>({});
+  const ratios = useMemo(() => pickRatios(R, picks), [R, picks]);
+  const sheetRef = useRef<HTMLElement>(null);
+  const [sheetBox, setSheetBox] = useState<{ left: number; width: number } | null>(null);
+  useEffect(() => {
+    // the totals bar sits over the sheet, which moves left when the panel is open
+    const el = sheetRef.current;
+    if (!el) return;
+    const measure = () => {
+      const b = el.getBoundingClientRect();
+      setSheetBox({ left: b.left + b.width / 2, width: b.width });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [panel]);
   // the totals bar shows once the headline figures scroll away, so every edit and swap
   // shows its effect where you made it
   const headRef = useRef<HTMLDivElement>(null);
@@ -63,7 +87,7 @@ export function Results({ report: R }: { report: Report }) {
     return () => io.disconnect();
   }, []);
 
-  const s = useMemo(() => summarize(R, qty, active, false), [R, qty, active]);
+  const s = useMemo(() => summarize(R, qty, active, false, ratios), [R, qty, active, ratios]);
   const area = +facts.area || R.floor_area_m2;
   const pct = (v: number) => (100 * v) / (s.total || 1);
   const name = R.name
@@ -135,13 +159,40 @@ export function Results({ report: R }: { report: Report }) {
   };
   const downloadCsv = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts)], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios)], { type: "text/csv" }));
     a.download = `${R.name}_materials.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
 
   const edits = qty.filter((q, i) => q !== R.boq[i].qty).length;
+  const picked = Object.keys(ratios).length;
+  const setWall = (id: string, metres: number | undefined) => {
+    const next = { ...wallEdits };
+    if (metres == null) delete next[id];
+    else next[id] = metres;
+    // rows of untouched groups keep any quantity typed by hand
+    const base = withWallEdits(R, R.boq.map((r) => r.qty), next);
+    const before = withWallEdits(R, R.boq.map((r) => r.qty), wallEdits);
+    setQty(qty.map((q, i) => (base[i] !== before[i] ? base[i] : q)));
+    setWallEdits(next);
+  };
+  // the wall group a BoQ row comes from, to show it on the drawing
+  const groupOfRow = useMemo(() => {
+    const out = new Map<number, { plan: number; group: string }>();
+    R.plans.forEach((_, k) => wallGroups(R, k).forEach((g) => g.rows.forEach((i) => out.set(i, { plan: k, group: g.key }))));
+    return out;
+  }, [R]);
+  const locate = (i: number) => {
+    const g = groupOfRow.get(i);
+    if (!g) return undefined;
+    return () => {
+      setPanel(true);
+      setPlanIx(g.plan);
+      setDrawPick({ group: g.group });
+    };
+  };
+  const litGroup = hover?.row != null && groupOfRow.get(hover.row)?.plan === planIx ? groupOfRow.get(hover.row)!.group : undefined;
   const wholeFamilies = sumBy((i) => familyOf(R.boq[i].material).id, all, s.kg);
   const finalReport = () => {
     const title = document.title;
@@ -160,8 +211,13 @@ export function Results({ report: R }: { report: Report }) {
 
   return (
     <>
-    <article className="sheet">
-      <div className={`totals no-print${headGone ? " shown" : ""}`} aria-hidden={!headGone}>
+    <div className={`desk${panel ? " with-panel" : ""}`}>
+    <article className="sheet" ref={sheetRef}>
+      <div
+        className={`totals no-print${headGone ? " shown" : ""}`}
+        aria-hidden={!headGone}
+        style={panel && sheetBox ? { left: sheetBox.left, width: sheetBox.width } : undefined}
+      >
         <span className="totals-name">{name}</span>
         <span>
           <span className="muted">Embodied carbon </span>
@@ -187,7 +243,17 @@ export function Results({ report: R }: { report: Report }) {
             {edits} quantit{edits > 1 ? "ies" : "y"} edited
           </span>
         )}
+        {picked > 0 && (
+          <span className="muted">
+            {picked} product{picked > 1 ? "s" : ""} picked
+          </span>
+        )}
         <span className="spacer" />
+        {!panel && R.plans.length > 0 && (
+          <button className="btn quiet" tabIndex={headGone ? 0 : -1} onClick={() => setPanel(true)}>
+            Drawings
+          </button>
+        )}
         <button className="btn" tabIndex={headGone ? 0 : -1} onClick={finalReport}>
           Final report
         </button>
@@ -283,7 +349,11 @@ export function Results({ report: R }: { report: Report }) {
             </dd>
           </div>
         </dl>
-        {R.plans[0] && <PlanThumb plan={R.plans[0]} />}
+        {R.plans[0] && (
+          <button className="thumb-open" onClick={() => setPanel(true)} aria-label="Open the drawings" disabled={panel}>
+            <PlanThumb plan={R.plans[0]} />
+          </button>
+        )}
       </div>
 
       {R.gaps.length > 0 && (
@@ -421,15 +491,19 @@ export function Results({ report: R }: { report: Report }) {
           const n = parseFloat(v);
           if (!isNaN(n) && n >= 0) setQty(qty.map((q, j) => (j === i ? n : q)));
         }}
-        onReset={() => setQty(R.boq.map((r) => r.qty))}
+        onReset={() => {
+          setQty(R.boq.map((r) => r.qty));
+          setWallEdits({});
+        }}
         onCsv={downloadCsv}
+        locate={locate}
         floor={floorName}
         onClearFloor={() => setFloorIx(0)}
         filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
       />
 
       {R.plans.length > 0 && (
-        <section>
+        <section className="print-only">
           <h2>What was measured</h2>
           {R.plans.length > 1 && (
             <div className="tabs" role="tablist">
@@ -485,6 +559,33 @@ export function Results({ report: R }: { report: Report }) {
         Carbon Ledger · {R.name} · A1–A3 · printed {new Date().toISOString().slice(0, 10)}
       </p>
     </article>
+    {panel && R.plans.length > 0 && (
+      <DrawingPanel
+        report={R}
+        plan={planIx}
+        onPlan={(i) => {
+          setPlanIx(i);
+          setDrawPick(null);
+        }}
+        pick={drawPick}
+        onPick={setDrawPick}
+        lit={litGroup}
+        qty={qty}
+        kg={s.kg}
+        edits={wallEdits}
+        onWall={setWall}
+        picks={picks}
+        onProduct={(key, name) => setPicks({ ...picks, [key]: name })}
+        active={active}
+        onSwap={(group, id) => setActive({ ...active, [group]: id })}
+        onQty={(i, v) => {
+          const n = parseFloat(v);
+          if (!isNaN(n) && n >= 0) setQty(qty.map((q, j) => (j === i ? n : q)));
+        }}
+        onClose={() => setPanel(false)}
+      />
+    )}
+    </div>
     <FinalReport
       report={R}
       name={name}
@@ -503,7 +604,7 @@ export function Results({ report: R }: { report: Report }) {
       byStatus={s.byStatus}
       swaps={R.swaps.filter((sw) => active[sw.group] === sw.id).map((sw) => ({ label: sw.label, factor: sw.factor, saved: sw.saved_kg }))}
       saved={s.saved}
-      edits={edits}
+      edits={edits + picked}
       top={[...all]
         .sort((a, b) => s.kg[b] - s.kg[a])
         .slice(0, 8)

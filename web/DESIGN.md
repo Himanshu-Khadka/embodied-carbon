@@ -16,6 +16,7 @@ row with label and %, and the materials table names both.
 - Assumed numbers are always labelled; gaps are shown above the results, never hidden.
 - Once the headline figures scroll away, a totals bar pins to the top so every edit and swap shows its effect in view.
 - Materials are grouped by building element (subtotal, row count, assumed count); groups fold. Search, chart filters and print open them all.
+- The drawings sit in a panel beside the report (hideable). Every measured wall is drawn on the plan: outside walls in the warm element colour, interior walls in blue, the picked wall in the accent with its length beside it. A changed wall is dashed, a removed one grey and dotted.
 - Drawing labels show in sentence case; the exact label stays in the row's source trail ("As drawn").
 
 ## Taste gate log
@@ -23,4 +24,5 @@ row with label and %, and the materials table names both.
 |---|---|---|---|
 | 2026-10-29 | Start, results, dark, 390 px | slop_scan 0/0/0. Manual: mono numerals read as typewriter; status legend showed 0% items; bar labels cut off on phones; table squashed on phones; "0.0 MB" shown for samples | Sans tabular numerals; hide empty statuses; bar name above bar on phones; table min-width with its own scroll; size hidden when unknown |
 | 2026-11-10 | Results on ON Sixplex | 81-row table made a 9,100 px page; swaps buried under it; totals out of view while editing; capitals wrapped to 4 lines | Totals bar, swaps above materials, grouped table (page now 3,900 px), sentence case |
+| 2026-11-13 | Drawing panel on ON Sixplex | Plan picture was cropped wrong on rotated sheets (outline ran off the image); 0.1 m wall stubs cluttered the plan; "+0%" product option read as a change | Clip in shown space; stubs under 250 mm not drawn (still counted); "same carbon" label |
 | 2026-10-29 | Report redo | User: "AI slop, too much text". Card dashboard, long copy, custom bar chart | Rebuilt as CMHC-style report sheet: facts table, two linked donuts, plain tables, copy cut to labels |

@@ -42,8 +42,22 @@ export interface Gap {
   action?: string;
 }
 
+/** One wall the engine measured on a plan, in the plan image's pixels. */
+export interface PlanWall {
+  id: string;
+  kind: "exterior" | "interior";
+  type?: string | null; // wall type tag, e.g. W2 or P1
+  line: [number, number, number, number];
+  length_m: number;
+  thickness_mm?: number; // interior: gap between the two drawn faces
+}
+
 export interface Plan {
   image: string;
+  walls?: PlanWall[]; // engine version 18 on
+  interior_by_type_m?: Record<string, number>;
+  page?: number; // 1-based PDF page
+  storey?: string; // floor name the BoQ rows use ("Main", "Second")
   width: number;
   height: number;
   outline: [number, number][];
