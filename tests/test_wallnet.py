@@ -111,9 +111,22 @@ def test_first_models_load_as_unet16(tmp_path):
     assert wallnet.read_checkpoint(path)[0] == "unet16"
 
 
-def test_broken_model_falls_back_to_rule(monkeypatch):
+def test_model_off_by_default(monkeypatch):
+    # trained on non-commercial data: never used unless EC_WALLNET asks
     _doc, page = plan_page(width=0.7)
     monkeypatch.delenv("EC_WALLNET", raising=False)
+    monkeypatch.setattr(wallnet, "available", lambda: True)
+
+    def used(*a):
+        raise AssertionError("wall model used without EC_WALLNET")
+
+    monkeypatch.setattr(wallnet, "wall_segments", used)
+    assert {tuple(sorted(seg)) for seg in walls.wall_segments(page)} == {WALL}
+
+
+def test_broken_model_falls_back_to_rule(monkeypatch):
+    _doc, page = plan_page(width=0.7)
+    monkeypatch.setenv("EC_WALLNET", "auto")
     monkeypatch.setattr(wallnet, "available", lambda: True)
 
     def broken(*a):

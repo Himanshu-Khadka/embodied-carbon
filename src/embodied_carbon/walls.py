@@ -83,11 +83,20 @@ def stroke_segments(page, stroke):
     return segments
 
 
+def wallnet_mode():
+    """'0' (default: rules only), 'auto' or '1'. See wall_segments."""
+    return os.environ.get("EC_WALLNET", "0")
+
+
 def wall_segments(page, mm_per_pt=None):
-    """Cut wall lines on a plan. CMHC-style sets (1.42 pt walls) use the
-    line-weight rule; other sets use the trained wall model when it is
-    installed. EC_WALLNET=1 forces the model, EC_WALLNET=0 the rule."""
-    mode = os.environ.get("EC_WALLNET", "auto")
+    """Cut wall lines on a plan: the line-weight rule (1.42 pt in CMHC sets,
+    else the heaviest long black line), or the lines hatching ends on.
+
+    The trained wall model is off unless asked for: it was trained on
+    FloorPlanCAD and CubiCasa5K, whose licences don't allow commercial
+    use. EC_WALLNET=auto uses it for non-CMHC sets when installed (demos and
+    research only), EC_WALLNET=1 forces it, unset or 0 never uses it."""
+    mode = wallnet_mode()
     try:
         stroke = wall_stroke(page)
     except ValueError:
