@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pymupdf
 
-from embodied_carbon.assemblies import parse_assemblies
+from embodied_carbon import ocr
+from embodied_carbon.assemblies import read_assemblies
 from embodied_carbon.concrete import concrete_takeoff
 from embodied_carbon.intake import find_sheet, floor_plans, index_sheets
 from embodied_carbon.openings import opening_takeoff
@@ -69,6 +70,7 @@ RULES = [
     (("TYPICAL VINYL SIDING",), "vinyl_siding", "surface"),
     (("TYPICAL ASPHALT SHINGLES",), "asphalt_shingles", "surface"),
     (("CLADDING PLACE HOLDER",), "fibre_cement_cladding", "surface"),
+    (("METAL SIDING",), "steel_roofing", "surface"),
     (("ROOFING PLACEHOLDER",), "steel_roofing", "surface"),
     (("PLACE HOLDER", "PLACEHOLDER"), None, None),
     (("GRANULAR BASE",), "gravel_base", "full"),
@@ -110,6 +112,8 @@ LAYER_NOTES = {
     "ROOF TRUSS": "truss designed by supplier: Fink truss, 38x89 members (NOT ON DRAWINGS)",
     "CLADDING PLACE HOLDER": "PLACEHOLDER on drawings: fibre cement picked",
     "ROOFING PLACEHOLDER": "PLACEHOLDER on drawings: steel roof (as CMHC 3D model)",
+    "METAL SIDING": "steel sheet siding: steel roofing EPD used (closest product)",
+    "(TYPE NOT NAMED)": "sheathing type not named: plywood used",
     "GRANULAR BASE": "density 2.0 t/m3 from the EPD declared unit",
 }
 # Developed width (mm) of the rails, for kg/m from a thickness on the drawings
@@ -394,6 +398,41 @@ def framing_rules(doc, pdf_path, notes):
     }
 
 
+FRAMING_LAYER = re.compile(r"(STUD|ROOF) FRAMING 38X(\d+) @ (\d+)MM")
+
+
+def framing_from_build_ups(assemblies, notes):
+    """Framing sizes when there are no structural notes: stud and roof
+    joist size and spacing from the build-up notes if they give them
+    (e.g. "2"x6" @ 16" O.C."), the rest typical (NOT ON DRAWINGS)."""
+    f = dict(NO_FRAMING)
+    read = []
+    for tag, assembly in sorted(assemblies.items()):
+        for layer in assembly["layers"]:
+            m = FRAMING_LAYER.search(layer["material"].upper())
+            if not m:
+                continue
+            depth, spacing = int(m.group(2)), int(m.group(3))
+            page = assembly.get("ocr_page")
+            where = f" (page {page})" if page else ""
+            if m.group(1) == "STUD" and tag.startswith("W"):
+                f["stud_depth"], f["stud_spacing"] = depth, spacing
+                read.append(f"studs 38x{depth} @ {spacing}{where}")
+            elif m.group(1) == "ROOF" and tag.startswith("R") and not f["joists"]:
+                f["joists"] = (depth, spacing)
+                read.append(f"roof joists 38x{depth} @ {spacing}{where}")
+    if read:
+        notes.append(
+            "framing from the build-up notes: " + ", ".join(read)
+            + "; plates, headers and columns typical (NOT ON DRAWINGS)"
+        )
+    else:
+        notes.append(
+            f"NOT ON DRAWINGS: framing, 38x140 studs @ {DEFAULTS['spacing_mm']} used"
+        )
+    return f
+
+
 def wall_framing(walls, openings, f):
     """Lumber in the exterior walls: [(piece, count, total length m, depth mm)]."""
     spacing = f["stud_spacing"] / 1000
@@ -532,6 +571,10 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None, reads=None):
         if named and not assembly.get("typical"):
             material, note = named
             part = KEY_PART[material]
+        if assembly.get("ocr_page"):
+            note = f"read from drawn notes (OCR), page {assembly['ocr_page']}" + (
+                f"; {note}" if note else ""
+            )
         if assembly.get("typical"):
             note = "NOT ON DRAWINGS: typical code build-up" + (
                 f"; {note}" if note else ""
@@ -928,9 +971,11 @@ def foundation_sizes(pdf_path):
     inch = 0.0254
     for sheet in index_sheets(pdf_path):
         structural = sheet["sheet_no"].startswith("S")
-        if not structural and not sheet["title"].startswith(("FOUNDATION", "SPECIFICATION")):
+        section = "SECTION" in sheet["title"]
+        if not (structural or section or sheet["title"].startswith(("FOUNDATION", "SPECIFICATION"))):
             continue
-        text = " ".join(doc[sheet["page"] - 1].get_text().upper().split())
+        # sections often carry the footing notes, drawn as lines (OCR)
+        text = " ".join(ocr.page_text(pdf_path, sheet["page"] - 1).upper().split())
         page = sheet["page"]
         # Imperial notes (e.g. Toronto: 4"x16" CONCRETE FOOTING, 8" CONCRETE
         # BLOCK FOUNDATION WALL, 3" CONCRETE BASE).
@@ -1115,17 +1160,14 @@ def envelope_takeoff(pdf_path, engine="rules"):
     doc = pymupdf.open(pdf_path)
     gaps = []
     notes = []
-    assemblies = attempt(gaps, "assemblies", parse_assemblies, pdf_path, default={})
+    assemblies = attempt(gaps, "assemblies", read_assemblies, pdf_path, default={})
     walls = attempt(gaps, "walls", wall_takeoff, pdf_path)
     roof = attempt(gaps, "roof", roof_takeoff, pdf_path)
     concrete = attempt(gaps, "concrete", concrete_takeoff, pdf_path)
     steel = attempt(gaps, "steel", steel_takeoff, pdf_path)
     f = attempt(gaps, "framing", framing_rules, doc, pdf_path, notes, default=None)
     if f is None:
-        f = NO_FRAMING
-        notes.append(
-            f"NOT ON DRAWINGS: framing, 38x140 studs @ {DEFAULTS['spacing_mm']} used"
-        )
+        f = framing_from_build_ups(assemblies, notes)
     openings = attempt(
         gaps,
         "openings",

@@ -78,3 +78,16 @@ def test_floor_area_matches_written_dimensions(name, area_m2):
     walls = wall_takeoff(public(name))
     measured = sum(s["floor_area_m2"] for s in walls["storeys"])
     assert measured == pytest.approx(area_m2, rel=0.03)
+
+
+def test_build_ups_read_from_drawn_notes():
+    # Toronto plots its notes as lines; the section's build-ups come by OCR
+    pytest.importorskip("rapidocr_onnxruntime")
+    from embodied_carbon.callouts import callout_assemblies
+
+    found = callout_assemblies(public("toronto/9659-GSH-0.pdf"))
+    wall = [x["material"] for x in found["W1"]["layers"]]
+    assert "WOOD STUD FRAMING 38x140 @ 410MM" in wall
+    assert "GLASS FIBRE BATT R22 IN CAVITY" in wall
+    assert any("ROOF FRAMING 38x286" in x["material"] for x in found["R1"]["layers"])
+    assert {"F1", "N1"} <= found.keys()

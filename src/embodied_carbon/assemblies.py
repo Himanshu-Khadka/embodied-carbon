@@ -108,6 +108,21 @@ def parse_assemblies(pdf_path):
     return assemblies
 
 
+def read_assemblies(pdf_path):
+    """The assembly schedule (A003) when the set has one; otherwise the
+    build-ups written as notes on the sections and plans (read by OCR when
+    they are drawn as lines)."""
+    try:
+        return parse_assemblies(pdf_path)
+    except ValueError as schedule_missing:
+        from embodied_carbon.callouts import callout_assemblies
+
+        try:
+            return callout_assemblies(pdf_path)
+        except ValueError as notes_missing:
+            raise ValueError(f"{schedule_missing}; {notes_missing}") from None
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: python -m embodied_carbon.assemblies <drawings.pdf>")
