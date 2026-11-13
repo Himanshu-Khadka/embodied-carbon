@@ -20,8 +20,8 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from embodied_carbon import wallnet
-from embodied_carbon.concrete import PT_TO_MM, view_scale
-from embodied_carbon.intake import find_sheet, floor_plans
+from embodied_carbon.concrete import PT_TO_MM, dimension_values_mm, view_scale
+from embodied_carbon.intake import find_sheet, floor_plans, view_page
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.wallnet import drawing_segments
@@ -39,9 +39,15 @@ TOP_LEVEL = ("TOP OF ROOF", "T/O ROOF", "T/0 ROOF")
 DEFAULT_STOREY_M = 2.7  # 2.4 m ceiling + floor depth, when no level markers
 
 
+# Gap that still counts as the same building when grouping wall pieces
+# (doors and windows are closed later; details sit further away).
+CLUSTER_MM = 400
+SPIKE_MM = 600  # narrower parts of a non-CMHC outline are marks, not building
+
+
 def wall_stroke(page):
     """Line weight of the cut walls: CMHC sets use 1.42 pt; otherwise the
-    heaviest black weight that draws a lot of line (walls are the boldest
+    heaviest black weight that draws a tenth or more of the black line (walls are the boldest
     long lines on a plan)."""
     lengths = Counter()
     for drawing in page.get_drawings():
@@ -55,7 +61,7 @@ def wall_stroke(page):
     if lengths[WALL_STROKE] > 0:
         return WALL_STROKE
     total = sum(lengths.values())
-    heavy = [w for w, n in lengths.items() if w >= 0.5 and n > 0.05 * total]
+    heavy = [w for w, n in lengths.items() if w >= 0.5 and n > 0.10 * total]
     if not heavy:
         raise ValueError("no heavy wall lines found on the plan")
     return max(heavy)
@@ -156,19 +162,77 @@ def ortho_hull(walls, step):
     return unary_union(rows).intersection(unary_union(cols))
 
 
+def main_cluster(pieces, reach):
+    """Wall pieces of the building only: the group of pieces (each within
+    `reach` of the next) that spans the most ground. Other sets often put a
+    detail, a key or notes on the plan sheet in the same heavy line; those
+    sit apart from the building and are dropped. CMHC sets don't need this."""
+    groups = unary_union([p.buffer(reach / 2) for p in pieces])
+    groups = list(getattr(groups, "geoms", [groups]))
+    if len(groups) < 2:
+        return pieces
+    tree = STRtree(pieces)
+    best = max(groups, key=lambda g: g.envelope.area)
+    return [pieces[i] for i in tree.query(best, "intersects")]
+
+
 def exterior_outline(page, mm_per_pt):
     """Outside face of the exterior walls, as one polygon in PDF points."""
     half = BAND_MM / mm_per_pt
-    walls = close_along_walls(
-        wall_pieces(page, half, mm_per_pt), GAP_CLOSE_M * 1000 / mm_per_pt
-    )
+    pieces = wall_pieces(page, half, mm_per_pt)
+    try:
+        cmhc = wall_stroke(page) == WALL_STROKE
+    except ValueError:
+        cmhc = False
+    if not cmhc:
+        pieces = main_cluster(pieces, CLUSTER_MM / mm_per_pt)
+    walls = close_along_walls(pieces, GAP_CLOSE_M * 1000 / mm_per_pt)
     inside = ortho_hull(walls, SCAN_MM / mm_per_pt)
     main = max(getattr(inside, "geoms", [inside]), key=lambda g: g.area)
     outline = Polygon(main.exterior).buffer(-half, join_style=2)
     # a thin neck (e.g. a stray line hugging the house) can split the shrunk
     # outline; the house is the biggest piece
     outline = max(getattr(outline, "geoms", [outline]), key=lambda g: g.area)
+    if not cmhc:
+        # Section marks and grid bubbles drawn in the wall weight can stick
+        # out of the outline as narrow spikes: cut off anything under 600 mm
+        # wide (no real bump-out is that thin).
+        trim = SPIKE_MM / 2 / mm_per_pt
+        opened = outline.buffer(-trim, join_style=2).buffer(trim, join_style=2)
+        if not opened.is_empty:
+            outline = max(getattr(opened, "geoms", [opened]), key=lambda g: g.area)
     return outline.simplify(100 / mm_per_pt)
+
+
+def calibrate(page, outline, mm_per_pt):
+    """Check the measured building against its written overall dimensions
+    and correct the scale when the plan isn't drawn at the scale we took
+    (e.g. sheets marked NOT TO SCALE). Returns a new mm per point, or None
+    when a side already agrees with a written dimension (3%), the length
+    is within 15% of one, or rescaling the length to the biggest written
+    dimension doesn't make the depth match one too.
+    CMHC sets print their scale and are left alone."""
+    try:
+        if wall_stroke(page) == WALL_STROKE:
+            return None
+    except ValueError:
+        return None
+    written = sorted({v for v, _ in dimension_values_mm(page) if v >= 2000})
+    if not written:
+        return None
+    x0, y0, x1, y1 = outline.bounds
+    short, long = sorted([(x1 - x0) * mm_per_pt, (y1 - y0) * mm_per_pt])
+
+    def matched(size, tolerance):
+        return any(abs(v - size) <= tolerance * v for v in written)
+
+    if matched(long, 0.03) or matched(short, 0.03) or matched(long, 0.15):
+        return None  # scale agrees (a porch or bay can widen one side a bit)
+    # The overall dimension is the biggest number written on the plan.
+    k = written[-1] / long
+    if matched(short * k, 0.03) or abs(short - long) < 0.03 * long:
+        return mm_per_pt * k
+    return None
 
 
 def wall_lengths(outline, mm_per_pt):
@@ -277,14 +341,18 @@ def wall_takeoff(pdf_path):
 
     storeys = []
     for (index, title, view), (height, source) in zip(plans, heights):
-        page = doc[index]
-        mm_per_pt = PT_TO_MM * view_scale(page, view)
+        mm_per_pt = PT_TO_MM * view_scale(doc[index], view)
+        page, where = view_page(doc, index, view, title)
         outline = exterior_outline(page, mm_per_pt)
+        fixed = calibrate(page, outline, mm_per_pt)
+        if fixed:
+            mm_per_pt = fixed
+            outline = exterior_outline(page, mm_per_pt)
         x0, y0, x1, y1 = outline.bounds
         perimeter = outline.length * mm_per_pt / 1000
         storeys.append(
             {
-                "plan": f"page {index + 1} ({title})",
+                "plan": f"page {index + 1} ({title})" + (f", {where}" if where else ""),
                 "page_index": index,
                 "outline_pt": list(outline.exterior.coords),
                 "floor": view.split()[0],

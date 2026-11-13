@@ -1,0 +1,13 @@
+set,metric,value,unit,source
+9671-G2H-0,floor_area_m2,53.5,m2,"Toronto two-bedroom garden suite: overall dimensions 36' x 16' (10973 x 4877 mm) on A3"
+95ac-L2H-0,floor_area_m2,108.2,m2,"Toronto two-bedroom laneway suite: 9982 x 5893 mm on A3 + 8382 x 5893 mm on A4"
+9602-LSH-0,floor_area_m2,58.8,m2,"Toronto studio laneway suite: 9982 x 5893 mm on A3"
+9659-GSH-0,floor_area_m2,23.8,m2,"Toronto studio garden suite: walls 16' x 16' (4877 x 4877 mm) on A2 (18' x 17' is the roof overhang)"
+9616-GSF-0,floor_area_m2,23.8,m2,"Toronto studio garden suite: walls 16' x 16' (4877 x 4877 mm) on A2 (18' x 17' is the roof overhang)"
+adu-gable-roof-slab-grade-foundation,floor_area_m2,53.5,m2,"Portland ADU: 576 SF (24' x 24') on sheet 01"
+adu-shed-roof-slab-grade-foundation,floor_area_m2,53.5,m2,"Portland ADU: 576 SF (24' x 24') on sheet 01"
+adu-gable-roof-post-and-beam-foundation,floor_area_m2,53.5,m2,"Portland ADU: 576 SF (24' x 24') on sheet 01"
+adu-shed-roof-post-and-beam-foundation,floor_area_m2,53.5,m2,"Portland ADU: 576 SF (24' x 24') on sheet 01"
+ADU02,total_kg,19450,kgCO2e,"NRCan / Builders for Climate Action BEAM study 2026, scenario 1, A1-A3 (scope differs: includes interior finishes, no screw piles)"
+FOURPLEX02,total_kg,60306,kgCO2e,"NRCan / Builders for Climate Action BEAM study 2026, scenario 1, A1-A3 (scope differs)"
+SIXPLEX,total_kg,68129,kgCO2e,"NRCan / Builders for Climate Action BEAM study 2026, scenario 1, A1-A3 (scope differs)"

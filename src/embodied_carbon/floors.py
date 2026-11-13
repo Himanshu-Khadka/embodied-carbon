@@ -14,7 +14,7 @@ FOUNDATION = (
     "Slab insulation and base",
     "Foundation insulation",
 )
-STOREY_NAMES = {"GROUND": "Main", "FIRST": "Main", "MAIN": "Main"}
+STOREY_NAMES = {"GROUND": "Main", "FIRST": "Main", "MAIN": "Main", "FLOOR": "Main"}
 
 
 def storey_name(floor):

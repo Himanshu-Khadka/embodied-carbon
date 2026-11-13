@@ -92,6 +92,11 @@ def roof_takeoff(pdf_path):
             }
         )
 
+    if not faces:
+        # Not drawn as filled faces (CMHC style): outline from the walls.
+        doc.close()
+        return outline_roof(pdf_path, index, title)
+
     by_type = {}
     for face in faces:
         by_type[face["tag"]] = by_type.get(face["tag"], 0.0) + face["area_m2"]
@@ -115,6 +120,111 @@ def roof_takeoff(pdf_path):
     }
     doc.close()
     return result
+
+
+SLOPE_TEXT = re.compile(r"\b(\d{1,2}(?:\.\d)?)\s*(?::|/|IN)\s*12\b")
+DEFAULT_OVERHANG_M = 0.3
+
+
+def set_slope(doc):
+    """Most common 'N:12' / 'N/12' roof slope written anywhere in the set,
+    with its page number, or (0, None) when none is written (flat roof)."""
+    found = {}
+    for number, page in enumerate(doc, start=1):
+        text = " ".join(page.get_text().upper().split())
+        for match in SLOPE_TEXT.finditer(text):
+            rise = float(match.group(1))
+            if 0 < rise <= 16:
+                found.setdefault(rise, []).append(number)
+    if not found:
+        return 0.0, None
+    rise = max(found, key=lambda r: len(found[r]))
+    return rise, found[rise][0]
+
+
+def outline_roof(pdf_path, index, title):
+    """Roof for sets that draw the roof plan as plain lines.
+
+    Plan area = the top storey's measured outline grown by the overhang.
+    The overhang comes from the roof plan's overall dimensions when one is
+    a little longer than the storey (e.g. 38' roof over a 36' wall), else
+    300 mm is assumed. Slope = the 'N:12' note in the set, else flat. A
+    sloped roof is taken as a gable over the short side (assumed)."""
+    from embodied_carbon.concrete import dimension_values_mm
+    from embodied_carbon.intake import floor_plans, view_page
+    from embodied_carbon.walls import exterior_outline
+
+    doc = pymupdf.open(pdf_path)
+    plans = floor_plans(pdf_path)
+    if not plans:
+        doc.close()
+        raise ValueError("no floor plan to take the roof outline from")
+    top_index, top_title, view = plans[-1]
+    mm_per_pt = PT_TO_MM * view_scale(doc[top_index], view)
+    top, _ = view_page(doc, top_index, view, top_title)
+    outline = exterior_outline(top, mm_per_pt)
+    x0, y0, x1, y1 = outline.bounds
+    sides = sorted(((x1 - x0) * mm_per_pt / 1000, (y1 - y0) * mm_per_pt / 1000))
+    roof_view, _ = view_page(doc, index, "ROOF PLAN", title)
+    written = sorted({v / 1000 for v, _ in dimension_values_mm(roof_view)})
+    overhang, source = DEFAULT_OVERHANG_M, "300 mm overhang ASSUMED (not on drawings)"
+    for side in reversed(sides):
+        longer = [v for v in written if side + 0.1 < v <= side + 1.3]
+        if longer:
+            overhang = (min(longer) - side) / 2
+            source = f"{overhang * 1000:.0f} mm overhang from roof plan dimensions"
+            break
+    grown = outline.buffer(overhang * 1000 / mm_per_pt, join_style=2)
+    plan_area = grown.area * (mm_per_pt / 1000) ** 2
+    rise, slope_page = set_slope(doc)
+    doc.close()
+    width, length = sides[0] + 2 * overhang, sides[1] + 2 * overhang
+    factor = math.sqrt(1 + (rise / 12) ** 2)
+    if rise:
+        run = width / 2
+        slope = f"{rise:g}:12 (page {slope_page}), gable ASSUMED"
+        faces = [
+            {
+                "tag": "R1",
+                "run_m": run,
+                "length_m": length,
+                "rise_m": run * rise / 12,
+                "slope": slope,
+                "rise_per_12": rise,
+                "plan_area_m2": plan_area / 2,
+                "area_m2": plan_area / 2 * factor,
+            }
+            for _ in range(2)
+        ]
+    else:
+        slope = "flat (no slope written on drawings)"
+        faces = [
+            {
+                "tag": "R1",
+                "run_m": width,
+                "length_m": length,
+                "rise_m": 0.0,
+                "slope": slope,
+                "rise_per_12": 0.0,
+                "plan_area_m2": plan_area,
+                "area_m2": plan_area,
+            }
+        ]
+    return {
+        "plan": f"page {index + 1} ({title}); outline from page {top_index + 1}, {source}",
+        "scale_check": [],
+        "faces": faces,
+        "by_type": {"R1": plan_area * factor},
+        "roof_type": "R1",
+        "slope": slope,
+        "rise_per_12": rise,
+        "outline_m": (length, width),
+        "plan_area_m2": plan_area,
+        "slope_factor": factor,
+        "roof_area_m2": plan_area * factor,
+        "overhang_m": overhang,
+        "overhang_source": source,
+    }
 
 
 if __name__ == "__main__":
