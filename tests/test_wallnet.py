@@ -49,8 +49,9 @@ def test_rule_used_for_cmhc_weight_even_with_model(monkeypatch):
     assert {tuple(sorted(seg)) for seg in walls.wall_segments(page)} == {WALL}
 
 
-def test_model_used_for_other_sets_when_installed(monkeypatch):
+def test_model_used_for_other_sets_when_asked(monkeypatch):
     _doc, page = plan_page(width=0.7)
+    monkeypatch.setenv("EC_WALLNET", "auto")
     monkeypatch.setattr(wallnet, "available", lambda: True)
     monkeypatch.setattr(wallnet, "wall_segments", lambda *a: ["from model"])
     assert walls.wall_segments(page) == ["from model"]
