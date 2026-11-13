@@ -23,6 +23,14 @@ def plan_page(rotation=0, width=1.42):
 WALL = ((50.0, 50.0), (350.0, 50.0))
 
 
+def need_torch():
+    """torch, or skip; a half-installed torch imports as an empty package."""
+    torch = pytest.importorskip("torch")
+    if not hasattr(torch, "nn"):
+        pytest.skip("torch is not fully installed (uv sync --reinstall-package torch)")
+    return torch
+
+
 @pytest.mark.parametrize("rotation", [0, 90])
 def test_label_lands_on_rendered_line(rotation):
     _doc, page = plan_page(rotation)
@@ -71,7 +79,7 @@ def test_forced_rule_with_no_heavy_lines_raises(monkeypatch):
 
 
 def test_untrained_model_predicts_full_size_map():
-    pytest.importorskip("torch")
+    need_torch()
     model = wallnet.build_model().eval()
     image = np.zeros((700, 530), np.float32)
     prob = wallnet.predict(image, model)
@@ -94,7 +102,7 @@ def test_augmented_crop_keeps_size_and_walls():
 
 @pytest.mark.parametrize("arch", ["unet16", "resnet34"])
 def test_checkpoint_round_trip(tmp_path, arch):
-    torch = pytest.importorskip("torch")
+    torch = need_torch()
     if arch != "unet16":
         pytest.importorskip("segmentation_models_pytorch")
     model = wallnet.build_model(arch).eval()
@@ -106,7 +114,7 @@ def test_checkpoint_round_trip(tmp_path, arch):
 
 
 def test_first_models_load_as_unet16(tmp_path):
-    torch = pytest.importorskip("torch")
+    torch = need_torch()
     path = tmp_path / "old.pt"
     torch.save(wallnet.build_model().state_dict(), path)
     assert wallnet.read_checkpoint(path)[0] == "unet16"
@@ -139,7 +147,7 @@ def test_broken_model_falls_back_to_rule(monkeypatch):
 
 def test_onnx_model_matches_torch(monkeypatch, tmp_path):
     """The server runs the exported ONNX model; it must paint the same walls."""
-    torch = pytest.importorskip("torch")
+    torch = need_torch()
     pytest.importorskip("onnxruntime")
     pytest.importorskip("onnx")
     model = wallnet.build_model().eval()
