@@ -108,6 +108,7 @@ export default function Home() {
             </button>
           </>
         )}
+        <a className="link" href="/developers">API</a>
         {user && (
           <button
             className="link"

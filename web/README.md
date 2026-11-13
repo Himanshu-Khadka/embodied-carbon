@@ -18,6 +18,25 @@ npm run dev        # http://localhost:3000
 
 `ENGINE_URL` tells the front end where the engine is (default `http://127.0.0.1:8000`).
 
+## Public API
+
+For other apps and AI tools. Signed-in users make a key on `/developers`.
+
+- `POST /api/v1/estimate`: PDF upload (`file`) or JSON `{"pdf_url": "https://..."}`, answers the
+  A1-A3 estimate. `detail=summary|rows|full`.
+- `GET /api/v1/me`: check a key. `GET /api/v1/openapi.json`: OpenAPI spec.
+- `POST /api/mcp`: MCP server (tools `estimate_embodied_carbon`, `explain_method`).
+- `public/carbon-ledger-mcp.mjs`: local MCP server for PDFs on your own computer (stdio, no packages).
+
+Keys are signed, not stored (no database yet). Env vars on the host:
+
+- `API_KEY_SECRET`: signs keys (16+ characters, `openssl rand -hex 32`). Falls back to `AUTH_SECRET`.
+  No secret = API off. Changing it revokes every key.
+- `API_KEYS_REVOKED`: comma-separated key ids to block (the id is shown when the key is made).
+- `API_RATE_PER_HOUR`: estimates per key per hour (default 30).
+
+`pdf_url` must be public https; local and private network addresses are refused.
+
 ## Test
 
 ```sh

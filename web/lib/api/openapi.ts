@@ -1,0 +1,130 @@
+// OpenAPI 3.1 description of the public API, for ChatGPT actions, Postman, code generators.
+
+/** The site's public address, also behind the host's proxy. */
+export function origin(req: Request): string {
+  const url = new URL(req.url);
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host;
+  const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  return `${proto.split(",")[0]}://${host.split(",")[0]}`;
+}
+
+const err = { $ref: "#/components/responses/Error" };
+
+export function openapi(server: string) {
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "Carbon Ledger API",
+      version: "1.0.0",
+      description:
+        "Estimate A1-A3 (cradle to gate) embodied carbon for a residential PDF drawing set. " +
+        "Quantities are measured from the drawings and traced to sheet and page; anything assumed is labelled.",
+    },
+    servers: [{ url: server }],
+    security: [{ apiKey: [] }],
+    paths: {
+      "/api/v1/estimate": {
+        post: {
+          operationId: "estimateEmbodiedCarbon",
+          summary: "Estimate embodied carbon for a PDF drawing set",
+          description: "Upload the PDF, or send a public https link to it. Takes 20 s to a few minutes.",
+          parameters: [
+            { name: "detail", in: "query", schema: { $ref: "#/components/schemas/Detail" } },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["pdf_url"],
+                  properties: {
+                    pdf_url: { type: "string", format: "uri", description: "Public https link to the PDF (max 150 MB)." },
+                    detail: { $ref: "#/components/schemas/Detail" },
+                    profile: { type: "object", description: "Builder profile: products used where the drawings leave a choice." },
+                  },
+                },
+              },
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["file"],
+                  properties: {
+                    file: { type: "string", format: "binary" },
+                    detail: { $ref: "#/components/schemas/Detail" },
+                    profile: { type: "string", description: "Builder profile as JSON text." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "The estimate", content: { "application/json": { schema: { $ref: "#/components/schemas/Estimate" } } } },
+            "400": err, "401": err, "413": err, "422": err, "429": err, "502": err, "503": err,
+          },
+        },
+      },
+      "/api/v1/me": {
+        get: {
+          operationId: "checkKey",
+          summary: "Check an API key",
+          responses: {
+            "200": {
+              description: "Who the key belongs to",
+              content: { "application/json": { schema: { type: "object", properties: { user: { type: "string" }, key_id: { type: "string" }, estimates_per_hour: { type: "integer" } } } } },
+            },
+            "401": err,
+          },
+        },
+      },
+    },
+    components: {
+      securitySchemes: { apiKey: { type: "http", scheme: "bearer", description: "API key from the site's API page (starts cl_)." } },
+      responses: {
+        Error: { description: "What went wrong", content: { "application/json": { schema: { type: "object", properties: { detail: { type: "string" } } } } } },
+      },
+      schemas: {
+        Detail: {
+          type: "string",
+          enum: ["summary", "rows", "full"],
+          default: "summary",
+          description: "summary: headline numbers. rows: plus every bill-of-quantities row. full: the engine's whole report, plan pictures included (large).",
+        },
+        Estimate: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            scope: { type: "string", example: "A1-A3 (cradle to gate), whole building" },
+            total_kgco2e: { type: "number" },
+            floor_area_m2: { type: "number" },
+            kgco2e_per_m2: { type: ["number", "null"] },
+            range_kgco2e: { type: ["object", "null"], properties: { low: { type: "number" }, high: { type: "number" } } },
+            assumed_share: { type: "number", description: "0-1: part of the total resting on typical values, not the drawings." },
+            by_element: { type: "object", additionalProperties: { type: "number" } },
+            by_floor: { type: ["object", "null"], additionalProperties: { type: "number" } },
+            top_materials: { type: "array", items: { type: "object", properties: { material: { type: "string" }, kgco2e: { type: "number" }, share: { type: "number" } } } },
+            gaps: { type: "array", items: { type: "object", properties: { missing: { type: "string" }, reason: { type: "string" }, action: { type: "string" } } } },
+            not_counted: { type: "array", items: { type: "string" } },
+            read_by: { type: "string" },
+            engine_version: { type: "integer" },
+            ai_cost_usd: { type: "number" },
+            rows: {
+              type: "array",
+              description: "Only with detail=rows.",
+              items: {
+                type: "object",
+                properties: {
+                  element: { type: "string" }, item: { type: "string" }, material: { type: "string" },
+                  qty: { type: "number" }, unit: { type: "string" }, kgco2e: { type: "number" },
+                  status: { type: "string", enum: ["measured", "inferred", "assumed"] },
+                  floor: { type: ["string", "null"] }, sheets: { type: ["string", "null"] },
+                  pages: { type: "array", items: { type: "integer" } }, factor: { type: ["string", "null"] },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
