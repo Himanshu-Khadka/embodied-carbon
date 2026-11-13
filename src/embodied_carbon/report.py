@@ -21,7 +21,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 12  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 13  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
