@@ -9,7 +9,8 @@ import { type Focus, matches } from "@/lib/focus";
 import { fmt } from "@/lib/format";
 import { tidy } from "@/lib/text";
 import type { Report } from "@/lib/types";
-import { CommitInput } from "./CommitInput";
+import { kgPer, shownUnit, toShown } from "@/lib/units";
+import { QtyInput } from "./QtyInput";
 
 const cite = (x: { sheet: string; page?: number }) => (x.page ? `${x.sheet ? `${x.sheet} ` : ""}p.${x.page}` : x.sheet);
 
@@ -229,13 +230,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                     {fam.label}
                   </td>
                   <td className="r nowrap">
-                    <CommitInput
-                      value={+p.qty[i].toFixed(2)}
-                      className={`qty${p.qty[i] !== r.qty ? " edited" : ""}`}
-                      label={`Quantity of ${r.item} in ${r.unit}`}
-                      onCommit={(v) => p.onQty(i, v)}
-                    />{" "}
-                    <span className="muted unit">{r.unit}</span>
+                    <QtyInput row={r} qty={p.qty[i]} onCommit={(v) => p.onQty(i, v)} />
                   </td>
                   <td className="r num">{fmt(p.kg[i])}</td>
                   <td className="r num muted">{fmt((100 * p.kg[i]) / (p.total || 1), 1)}%</td>
@@ -299,18 +294,20 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                         )}
                         <dt>Quantity</dt>
                         <dd className="num">
-                          {fmt(r.qty, 2)} {r.unit} on the drawings
+                          {fmt(toShown(r, r.qty), 2)} {shownUnit(r).unit}
+                          {shownUnit(r).detail && ` (${shownUnit(r).detail})`} on the drawings
+                          {shownUnit(r).per !== 1 && <span className="muted"> · counted as {fmt(r.qty, 2)} {r.unit}</span>}
                           {p.qty[i] !== r.qty && (
                             <>
-                              , <b>edited to {fmt(p.qty[i], 2)}</b>
+                              , <b>edited to {fmt(toShown(r, p.qty[i]), 2)}</b>
                             </>
                           )}
                         </dd>
                         <dt>Factor</dt>
                         <dd>
-                          {r.kg_per_unit != null && (
+                          {kgPer(r, p.kg[i], p.qty[i]) != null && (
                             <span className="num">
-                              {fmt(r.kg_per_unit, 2)} kgCO₂e/{r.unit} ·{" "}
+                              {fmt(kgPer(r, p.kg[i], p.qty[i])!, 2)} kgCO₂e/{shownUnit(r).unit} ·{" "}
                             </span>
                           )}
                           {r.factor || "–"}

@@ -10,6 +10,7 @@ import { fmt } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, Report } from "@/lib/types";
 import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
+import { swapPerUnit } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
 import { DrawingPanel, type DrawingPick } from "./DrawingPanel";
 import { Donut, type Slice } from "./Donut";
@@ -443,6 +444,7 @@ export function Results({ report: R }: { report: Report }) {
               <tr>
                 <th style={{ width: 32 }} />
                 <th>Swap</th>
+                <th>Per unit (kgCO₂e)</th>
                 <th>EPD</th>
                 <th className="r">Saves (kgCO₂e)</th>
                 <th className="r">Of total</th>
@@ -465,6 +467,12 @@ export function Results({ report: R }: { report: Report }) {
                     />
                   </td>
                   <td title={sw.note}>{sw.label}</td>
+                  <td className="num nowrap small">
+                    {(() => {
+                      const u = swapPerUnit(R.boq, sw);
+                      return u ? `${fmt(u.before, 1)} → ${fmt(u.after, 1)} per ${u.unit}` : "–";
+                    })()}
+                  </td>
                   <td className="muted small">{sw.factor}</td>
                   <td className="r num">{fmt(sw.saved_kg)}</td>
                   <td className="r num">{fmt(100 * sw.saved_pct, 1)}%</td>

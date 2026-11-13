@@ -5,7 +5,9 @@ import { fmt } from "@/lib/format";
 import { tidy } from "@/lib/text";
 import type { ActiveSwaps, PlanWall, Report } from "@/lib/types";
 import { choices, floorName, groupLength, type Picks, type WallEdits, type WallGroup, wallGroups } from "@/lib/walls";
+import { kgPer, shownUnit, swapPerUnit, toShown } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
+import { QtyInput } from "./QtyInput";
 
 /** What the panel has picked: a wall group, and maybe one wall in it. */
 export interface DrawingPick {
@@ -362,7 +364,7 @@ function WallTip({
               <tr key={i}>
                 <td>{tidy(R.boq[i].item)}</td>
                 <td className="r num nowrap">
-                  {fmt(qty[i] * share, 2)} <span className="muted">{R.boq[i].unit}</span>
+                  {fmt(toShown(R.boq[i], qty[i]) * share, 2)} <span className="muted">{shownUnit(R.boq[i]).unit}</span>
                 </td>
                 <td className="r num">{fmt(kg[i] * share)}</td>
               </tr>
@@ -548,6 +550,9 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
               {g.rows.map((i) => {
                 const r = R.boq[i];
                 const c = opts.get(i);
+                const unit = shownUnit(r).unit;
+                const base = kgPer(r, r.kgco2e, r.qty); // as drawn, per m² / m
+                const per = (ratio: number) => (base != null ? ` · ${fmt(base * ratio, 1)} kg/${unit}` : "");
                 return (
                   <tr key={i}>
                     <td>
@@ -562,24 +567,22 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
                           value={p.picks[c.key] ?? ""}
                           onChange={(e) => p.onProduct(c.key, e.target.value || undefined)}
                         >
-                          <option value="">{r.status === "assumed" ? "As assumed" : "As read"}</option>
+                          <option value="">
+                            {r.status === "assumed" ? "As assumed" : "As read"}
+                            {per(1)}
+                          </option>
                           {c.options.map((o) => (
                             <option key={o.name} value={o.name}>
                               {o.name}
-                              {Math.abs(o.ratio - 1) < 0.005 ? " (same carbon)" : ` (${o.ratio > 1 ? "+" : "−"}${fmt(Math.abs(o.ratio - 1) * 100)}%)`}
+                              {per(o.ratio)}
+                              {Math.abs(o.ratio - 1) < 0.005 ? " (same)" : ` (${o.ratio > 1 ? "+" : "−"}${fmt(Math.abs(o.ratio - 1) * 100)}%)`}
                             </option>
                           ))}
                         </select>
                       )}
                     </td>
                     <td className="r nowrap">
-                      <CommitInput
-                        value={+p.qty[i].toFixed(2)}
-                        className={`qty${p.qty[i] !== r.qty ? " edited" : ""}`}
-                        label={`Quantity of ${r.item} in ${r.unit}`}
-                        onCommit={(v) => p.onQty(i, v)}
-                      />{" "}
-                      <span className="muted unit">{r.unit}</span>
+                      <QtyInput row={r} qty={p.qty[i]} onCommit={(v) => p.onQty(i, v)} />
                     </td>
                     <td className="r num">{fmt(p.kg[i])}</td>
                   </tr>
@@ -597,19 +600,27 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
         <>
           <h4>Swaps for these layers</h4>
           <ul className="dp-swaps">
-            {swaps.map((s) => (
-              <li key={s.id}>
-                <label title={s.note}>
-                  <input
-                    type="checkbox"
-                    checked={p.active[s.group] === s.id}
-                    onChange={(e) => p.onSwap(s.group, e.target.checked ? s.id : undefined)}
-                  />{" "}
-                  {s.label}
-                </label>
-                <span className="num muted">−{fmt(s.saved_kg)}</span>
-              </li>
-            ))}
+            {swaps.map((s) => {
+              const u = swapPerUnit(R.boq, s);
+              return (
+                <li key={s.id}>
+                  <label title={s.note}>
+                    <input
+                      type="checkbox"
+                      checked={p.active[s.group] === s.id}
+                      onChange={(e) => p.onSwap(s.group, e.target.checked ? s.id : undefined)}
+                    />{" "}
+                    {s.label}
+                    {u && (
+                      <span className="muted small block num">
+                        {fmt(u.before, 1)} → {fmt(u.after, 1)} kgCO₂e per {u.unit}
+                      </span>
+                    )}
+                  </label>
+                  <span className="num muted">−{fmt(s.saved_kg)}</span>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
