@@ -22,7 +22,7 @@ from embodied_carbon.ranges import carbon_range
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 14  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 17  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 

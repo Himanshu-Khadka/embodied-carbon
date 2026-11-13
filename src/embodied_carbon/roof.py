@@ -58,7 +58,10 @@ def words_inside(words, shape, pattern):
 
 def roof_takeoff(pdf_path):
     doc = pymupdf.open(pdf_path)
-    index, title = find_sheet(pdf_path, "ROOF PLAN")
+    try:
+        index, title = find_sheet(pdf_path, "ROOF PLAN")
+    except ValueError:  # US sets: the roof is shown on the roof framing plan
+        index, title = find_sheet(pdf_path, "ROOF FRAMING PLAN")
     page = doc[index]
     mm_per_pt = PT_TO_MM * view_scale(page, "ROOF PLAN")
     words = page.get_text("words")
@@ -124,6 +127,7 @@ def roof_takeoff(pdf_path):
 
 SLOPE_TEXT = re.compile(r"\b(\d{1,2}(?:\.\d)?)\s*(?::|/|IN)\s*12\b")
 DEFAULT_OVERHANG_M = 0.3
+OVERHANG_NOTE = re.compile(r"\b(\d{1,2})\"\s*(?:TYP\.?|TYPICAL)?\s*(?:ROOF\s*)?OVERHANG")
 
 
 def set_slope(doc):
@@ -168,7 +172,11 @@ def outline_roof(pdf_path, index, title):
     roof_view, _ = view_page(doc, index, "ROOF PLAN", title)
     written = sorted({v / 1000 for v, _ in dimension_values_mm(roof_view)})
     overhang, source = DEFAULT_OVERHANG_M, "300 mm overhang ASSUMED (not on drawings)"
-    for side in reversed(sides):
+    note = OVERHANG_NOTE.search(" ".join(doc[index].get_text().upper().split()))
+    if note:  # '12" TYP OVERHANG': the roof plan says it in words
+        overhang = int(note.group(1)) * 0.0254
+        source = f'{note.group(1)}" overhang (note on page {index + 1})'
+    for side in reversed(sides if not note else []):
         longer = [v for v in written if side + 0.1 < v <= side + 1.3]
         if longer:
             overhang = (min(longer) - side) / 2
@@ -182,7 +190,8 @@ def outline_roof(pdf_path, index, title):
     factor = math.sqrt(1 + (rise / 12) ** 2)
     if rise:
         run = width / 2
-        slope = f"{rise:g}:12 (page {slope_page}), gable ASSUMED"
+        shape = "shed roof (sheet title)" if "SHED" in title.upper() else "gable ASSUMED"
+        slope = f"{rise:g}:12 (page {slope_page}), {shape}"
         faces = [
             {
                 "tag": "R1",

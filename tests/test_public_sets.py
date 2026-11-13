@@ -115,3 +115,10 @@ def test_windows_from_drawn_labels():
 
     found = opening_takeoff(public("toronto/9659-GSH-0.pdf"))
     assert [(x["tag"], x["count"]) for x in found["lines"]] == [("24x48", 3)]
+
+
+def test_overhang_note():
+    from embodied_carbon.roof import OVERHANG_NOTE
+
+    assert OVERHANG_NOTE.search('4:12 SLOPE 12" TYP OVERHANG UNLESS OTHERWISE NOTED').group(1) == "12"
+    assert OVERHANG_NOTE.search('24" OVERHANG').group(1) == "24"
