@@ -5,7 +5,9 @@ import { fmt } from "@/lib/format";
 import { tidy } from "@/lib/text";
 import type { ActiveSwaps, PlanWall, Report } from "@/lib/types";
 import { choices, floorName, groupLength, type Picks, type WallEdits, type WallGroup, wallGroups } from "@/lib/walls";
+import { kgPer, shownUnit, swapPerUnit, toShown } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
+import { QtyInput } from "./QtyInput";
 
 /** What the panel has picked: a wall group, and maybe one wall in it. */
 export interface DrawingPick {
@@ -76,6 +78,8 @@ export function DrawingPanel(p: Props) {
         lit={p.lit}
         edits={p.edits}
         onPick={p.onPick}
+        qty={p.qty}
+        kg={p.kg}
       />
       <p className="source">
         {sheetOf(plan.page) ? `${sheetOf(plan.page)!.sheet_no} ${sheetOf(plan.page)!.title}` : plan.title}
@@ -138,6 +142,8 @@ function Viewer({
   lit,
   edits,
   onPick,
+  qty,
+  kg,
 }: {
   report: Report;
   planIx: number;
@@ -146,8 +152,11 @@ function Viewer({
   lit?: string;
   edits: WallEdits;
   onPick: (p: DrawingPick | null) => void;
+  qty: number[];
+  kg: number[];
 }) {
   const plan = R.plans[planIx];
+  const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(1); // screen px per image px at zoom 1
   const [view, setView] = useState({ z: 1, x: 0, y: 0 });
@@ -219,12 +228,14 @@ function Viewer({
           drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
         }}
         onPointerMove={(e) => {
+          setMouse({ x: e.clientX, y: e.clientY });
           const d = drag.current;
           if (!d || !box.current) return;
           const [dx, dy] = [e.clientX - d.x, e.clientY - d.y];
           if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
           if (d.moved) setView((v) => clamp({ z: v.z, x: d.vx + dx, y: d.vy + dy }, box.current!));
         }}
+        onPointerLeave={() => setMouse(null)}
         onPointerUp={(e) => {
           const d = drag.current;
           drag.current = null;
@@ -276,6 +287,18 @@ function Viewer({
           </button>
         </div>
       </div>
+      {hov && mouse && !drag.current && (
+        <WallTip
+          report={R}
+          wall={hov}
+          group={groups.find((g) => g.walls.includes(hov))}
+          height={plan.height_m}
+          edits={edits}
+          qty={qty}
+          kg={kg}
+          at={mouse}
+        />
+      )}
       <div className="plan-legend small">
         <span>
           <i className="sw exterior" />
@@ -289,6 +312,72 @@ function Viewer({
           Height <span className="num">{fmt(plan.height_m, 2)}</span> m
         </span>
       </div>
+    </div>
+  );
+}
+
+/** Hover card: the wall's own share of each layer on its floor. */
+function WallTip({
+  report: R,
+  wall: w,
+  group: g,
+  height,
+  edits,
+  qty,
+  kg,
+  at,
+}: {
+  report: Report;
+  wall: PlanWall;
+  group?: WallGroup;
+  height: number;
+  edits: WallEdits;
+  qty: number[];
+  kg: number[];
+  at: { x: number; y: number };
+}) {
+  const len = edits[w.id] ?? w.length_m;
+  const total = g ? groupLength(g, edits) : 0;
+  const share = total > 0 ? len / total : 0;
+  const rows = g?.rows ?? [];
+  const carbon = rows.reduce((a, i) => a + kg[i] * share, 0);
+  // the panel is on the right of the screen, so the card opens to the left of the pointer
+  const style = {
+    right: Math.max(8, window.innerWidth - at.x + 16),
+    top: Math.min(at.y + 12, window.innerHeight - 40 - 22 * (rows.length + 3)),
+  };
+  return (
+    <div className="wall-tip" style={style} role="tooltip">
+      <b>
+        {w.kind === "exterior" ? "Outside wall" : "Interior wall"}
+        {w.type ? ` ${w.type}` : ""}
+      </b>
+      <div className="num">
+        {fmt(len, 2)} m × {fmt(height, 2)} m = {fmt(len * height, 1)} m²
+        {w.thickness_mm != null && <span className="muted"> · {w.thickness_mm} mm</span>}
+        {edits[w.id] === 0 && <span className="muted"> · removed</span>}
+      </div>
+      {rows.length > 0 && (
+        <table>
+          <tbody>
+            {rows.map((i) => (
+              <tr key={i}>
+                <td>{tidy(R.boq[i].item)}</td>
+                <td className="r num nowrap">
+                  {fmt(toShown(R.boq[i], qty[i]) * share, 2)} <span className="muted">{shownUnit(R.boq[i]).unit}</span>
+                </td>
+                <td className="r num">{fmt(kg[i] * share)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={2}>This wall, kgCO₂e</td>
+              <td className="r num">{fmt(carbon)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
     </div>
   );
 }
@@ -461,6 +550,9 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
               {g.rows.map((i) => {
                 const r = R.boq[i];
                 const c = opts.get(i);
+                const unit = shownUnit(r).unit;
+                const base = kgPer(r, r.kgco2e, r.qty); // as drawn, per m² / m
+                const per = (ratio: number) => (base != null ? ` · ${fmt(base * ratio, 1)} kg/${unit}` : "");
                 return (
                   <tr key={i}>
                     <td>
@@ -475,24 +567,22 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
                           value={p.picks[c.key] ?? ""}
                           onChange={(e) => p.onProduct(c.key, e.target.value || undefined)}
                         >
-                          <option value="">{r.status === "assumed" ? "As assumed" : "As read"}</option>
+                          <option value="">
+                            {r.status === "assumed" ? "As assumed" : "As read"}
+                            {per(1)}
+                          </option>
                           {c.options.map((o) => (
                             <option key={o.name} value={o.name}>
                               {o.name}
-                              {Math.abs(o.ratio - 1) < 0.005 ? " (same carbon)" : ` (${o.ratio > 1 ? "+" : "−"}${fmt(Math.abs(o.ratio - 1) * 100)}%)`}
+                              {per(o.ratio)}
+                              {Math.abs(o.ratio - 1) < 0.005 ? " (same)" : ` (${o.ratio > 1 ? "+" : "−"}${fmt(Math.abs(o.ratio - 1) * 100)}%)`}
                             </option>
                           ))}
                         </select>
                       )}
                     </td>
                     <td className="r nowrap">
-                      <CommitInput
-                        value={+p.qty[i].toFixed(2)}
-                        className={`qty${p.qty[i] !== r.qty ? " edited" : ""}`}
-                        label={`Quantity of ${r.item} in ${r.unit}`}
-                        onCommit={(v) => p.onQty(i, v)}
-                      />{" "}
-                      <span className="muted unit">{r.unit}</span>
+                      <QtyInput row={r} qty={p.qty[i]} onCommit={(v) => p.onQty(i, v)} />
                     </td>
                     <td className="r num">{fmt(p.kg[i])}</td>
                   </tr>
@@ -510,19 +600,27 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
         <>
           <h4>Swaps for these layers</h4>
           <ul className="dp-swaps">
-            {swaps.map((s) => (
-              <li key={s.id}>
-                <label title={s.note}>
-                  <input
-                    type="checkbox"
-                    checked={p.active[s.group] === s.id}
-                    onChange={(e) => p.onSwap(s.group, e.target.checked ? s.id : undefined)}
-                  />{" "}
-                  {s.label}
-                </label>
-                <span className="num muted">−{fmt(s.saved_kg)}</span>
-              </li>
-            ))}
+            {swaps.map((s) => {
+              const u = swapPerUnit(R.boq, s);
+              return (
+                <li key={s.id}>
+                  <label title={s.note}>
+                    <input
+                      type="checkbox"
+                      checked={p.active[s.group] === s.id}
+                      onChange={(e) => p.onSwap(s.group, e.target.checked ? s.id : undefined)}
+                    />{" "}
+                    {s.label}
+                    {u && (
+                      <span className="muted small block num">
+                        {fmt(u.before, 1)} → {fmt(u.after, 1)} kgCO₂e per {u.unit}
+                      </span>
+                    )}
+                  </label>
+                  <span className="num muted">−{fmt(s.saved_kg)}</span>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
