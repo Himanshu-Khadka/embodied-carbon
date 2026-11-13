@@ -20,6 +20,8 @@ The slab and foundation insulation come from the notes around the footing.
 import re
 import sys
 
+import pymupdf
+
 from embodied_carbon import ocr
 from embodied_carbon.intake import index_sheets
 
@@ -47,14 +49,16 @@ def inches(text):
 
 
 def spacing_mm(text):
-    m = re.search(r"@\s*(\d{2})\s*\"?\s*O\.?C", text)
+    m = re.search(r"@\s*(\d{2})\s*\"?\s*O\.?C", text) or re.search(
+        r"(\d{2})\s*\"\s*(?:O\.?C|ON CENTER)", text)
     return round(int(m.group(1)) * INCH, -1) if m else None
 
 
 def layer(text, kind):
     """{"thickness_mm", "material"} for one note line, or None for a layer
     we leave out (membranes, papers: under 1% of the total)."""
-    if re.search(r"BARRIER|PAPER|MEMBRANE|POLY\b|WRAP", text) and "INSUL" not in text:
+    if re.search(r"BARRIER|PAPER|MEMBRANE|POLY\b|WRAP", text) and not re.search(
+            r"INSUL|SIDING|CLADDING|SHINGLE", text):
         return None
     lumber = re.search(r"2\"?\s*X\s*(\d{1,2})\"?", text)
     if lumber and int(lumber.group(1)) in LUMBER:
@@ -71,39 +75,53 @@ def layer(text, kind):
     if "TRUSS" in text:
         return {"thickness_mm": 89, "material": "PRE FABRICATED ROOF TRUSS"}
     if "GYPSUM" in text or "DRYWALL" in text:
-        return {"thickness_mm": inches(text) or 12.7, "material": "GYPSUM BOARD"}
+        return {"thickness_mm": board(text), "material": "GYPSUM BOARD"}
     if "BATT" in text or "LOOSE" in text or "BLOWN" in text:
         r = re.search(r"R-?\s*(\d{2})", text)
         what = "GLASS FIBRE LOOSE FILL" if "LOOSE" in text or "BLOWN" in text else "GLASS FIBRE BATT"
         return {"thickness_mm": None, "material": what + (f" R{r.group(1)}" if r else ""),
                 "fill": True}
+    if re.search(r"\bR-?\s*\d{2}\b", text) and "INSUL" in text and "RIGID" not in text:
+        r = re.search(r"R-?\s*(\d{2})", text).group(1)
+        what = "GLASS FIBRE BATT" if kind in ("EXTERIOR WALL", "INTERIOR WALL",
+                                              "PARTITION WALL") else "GLASS FIBRE LOOSE FILL"
+        return {"thickness_mm": None, "material": f"{what} R{r}", "fill": True}
     if "RIGID" in text or "XPS" in text or "EPS" in text:
         r = re.search(r"R-?\s*(\d{1,2})", text)
         thick = inches(text) or (int(r.group(1)) / R_PER_INCH * INCH if r else None)
         return {"thickness_mm": thick, "material": "RIGID INSULATION"}
-    if "SHEATHING" in text or "PLYWOOD" in text or "OSB" in text or "DECKING" in text:
-        named = "PLYWOOD" in text or "OSB" in text
-        return {"thickness_mm": inches(text) or 12.7,
+    if any(w in text for w in ("SHEATHING", "PLYWOOD", "OSB", "DECKING", "CDX")):
+        named = "PLYWOOD" in text or "OSB" in text or "CDX" in text
+        return {"thickness_mm": board(text),
                 "material": "PLYWOOD SHEATHING" + ("" if named else " (type not named)")}
     if "SHINGLE" in text:
         return {"thickness_mm": 6, "material": "TYPICAL ASPHALT SHINGLES"}
     if "SIDING" in text or "CLADDING" in text:
-        if "VINYL" in text:
+        if "VINYL" in text and "OR" not in text.split():
             return {"thickness_mm": 6, "material": "TYPICAL VINYL SIDING"}
         if "METAL" in text or "STEEL" in text or "ALUMIN" in text:
             # "METAL SIDING OR FAUX STONE/BRICK": the first option is counted
             return {"thickness_mm": 1, "material": "METAL SIDING"}
+        if "LAP" in text:  # wood, fibre cement or vinyl: not said
+            return {"thickness_mm": 8, "material": "LAP SIDING"}
         return {"thickness_mm": 8, "material": "CLADDING PLACE HOLDER"}
     if "METAL ROOF" in text or "STEEL ROOF" in text:
         return {"thickness_mm": 1, "material": "ROOFING PLACEHOLDER"}
     return {"thickness_mm": None, "material": text, "unknown": True}
 
 
+def board(text):
+    """Board thickness (mm): the first size if it is a board size (<= 1"),
+    else 1/2". A stacked fraction read apart gives 2" or 16"."""
+    mm = inches(text)
+    return mm if mm and mm <= INCH else 12.7
+
+
 def build_ups(lines, page):
     """{tag: assembly} from the headed notes on one sheet."""
     found = {}
     for i, (text, rect) in enumerate(lines):
-        m = HEADING.match(text)
+        m = HEADING.match(text.lstrip("- "))
         if not m:
             continue
         kind = m.group(1)
@@ -136,13 +154,103 @@ def build_ups(lines, page):
         tag = TAGS[kind]
         if len(layers) > len(found.get(tag, {}).get("layers", [])):
             found[tag] = {
-                "title": f"{text} (read from drawn notes, page {page})",
+                "title": f"{text.lstrip('- ')} (read from drawn notes, page {page})",
                 "layers": layers,
                 "ocr_page": page,
                 "notes": items,
                 "skipped": skipped,
             }
     return found
+
+
+PARAGRAPH = re.compile(
+    r"^(?:TYPICAL )?(EXTERIOR WALL|WALL|ROOF/CEILING|ROOF|CEILING|FLOOR) CONSTRUCTION:?$")
+PARAGRAPH_KIND = {"WALL": "EXTERIOR WALL", "ROOF/CEILING": "ROOF"}
+# Where a new layer starts inside a run-on note.
+STARTS = re.compile(
+    r"(?:(?<![\d/])\d+(?:/\d+)?\"\s*(?:CDX|GYPSUM|OSB|PLYWOOD|DRYWALL)"
+    r"|\b2\s*X\s*\d+\s*(?:#\d\s*)?(?:STUDS?|RAFTERS?|JOISTS?)"
+    r"|\bR-?\s?\d{2}\b|\bENGINEERED TRUSS|\bPRE-?FAB\w* TRUSS"
+    r"|\b(?:LAP|VINYL|FIBRE CEMENT|FIBER CEMENT|CEDAR) SIDING"
+    r"|\b(?:ASPHALT|COMPOSITION) SHINGLE)"
+)
+
+
+def paragraph_build_ups(lines, page):
+    """Build-ups written as one run-on note under a heading, as in US sets:
+
+        TYPICAL WALL CONSTRUCTION:
+        LAP SIDING OVER WATER RESISTIVE BARRIER 1/2" CDX OR 7/16" OSB
+        SHEATHING 2 X 6 #2 STUDS 16" ON CENTER ... R-21 INSULATION
+        1/2" GYPSUM BOARD
+
+    The note is cut where a layer starts (a board size, a stud size, an
+    R-value, a siding or shingle name)."""
+    found = {}
+    for i, (text, rect) in enumerate(lines):
+        m = PARAGRAPH.match(text.strip())
+        if not m:
+            continue
+        kind = PARAGRAPH_KIND.get(m.group(1), m.group(1))
+        if kind not in TAGS:
+            continue
+        body, bottom, height = [], rect.y1, rect.height
+        for other, r in lines[i + 1:]:
+            if r.y0 - bottom > 1.5 * height:
+                break
+            if r.x0 < rect.x0 - 3 * height or r.x0 > rect.x1:
+                continue  # another column
+            body.append(other)
+            bottom = max(bottom, r.y1)
+        # "SHEATHING2 X 6", "INSULATION1/2"": words run together in the PDF
+        note = re.sub(r"([A-Z])(\d)", r"\1 \2", " ".join(body)).replace("R- ", "R-")
+        cuts = [x.start() for x in STARTS.finditer(note)]
+        pieces = [note[a:b].strip() for a, b in zip([0] + cuts, cuts + [len(note)])]
+        items = []
+        for piece in filter(None, pieces):
+            if items and RUNS_ON.search(items[-1]):
+                items[-1] += " " + piece
+            else:
+                items.append(piece)
+        items = [x for x in items if "HEADER" not in x or "STUD" in x]
+        layers = []
+        for x in (layer(t, kind) for t in items):
+            # a stacked fraction read apart repeats a board: keep the first
+            if x and not x.get("unknown") and x["material"] not in [y["material"] for y in layers]:
+                layers.append(x)
+        if len(layers) < 2:
+            continue
+        framing = next((x["thickness_mm"] for x in layers if "FRAMING" in x["material"]), None)
+        for x in layers:
+            if x.pop("fill", False):
+                x["thickness_mm"] = framing or (350 if "LOOSE" in x["material"] else 140)
+                x["material"] += " IN CAVITY" if "BATT" in x["material"] else ""
+        found[TAGS[kind]] = {
+            "title": f"{text.strip().rstrip(':')} (read from notes, page {page})",
+            "layers": layers,
+            "notes": items,
+        }
+    return found
+
+
+def text_lines(pdf_path, index):
+    """[(text, rect)] of the sheet's own text as displayed (rotated sheets
+    turned upright), one entry per row of words, top to bottom."""
+    page = pymupdf.open(pdf_path)[index]
+    spans = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            text = "".join(s["text"] for s in line["spans"]).strip()
+            if text:
+                spans.append((text, pymupdf.Rect(line["bbox"]) * page.rotation_matrix))
+    spans.sort(key=lambda t: (round(t[1].y0), t[1].x0))
+    rows = []
+    for text, rect in spans:  # same baseline and touching: one row
+        if rows and abs(rows[-1][1].y0 - rect.y0) < 3 and rect.x0 - rows[-1][1].x1 < 20:
+            rows[-1] = (rows[-1][0] + " " + text, rows[-1][1] | rect)
+        else:
+            rows.append((text, rect))
+    return [(" ".join(t.upper().split()), r) for t, r in rows]
 
 
 def slab_and_foundation(lines, page):
@@ -187,14 +295,25 @@ def slab_and_foundation(lines, page):
 def callout_assemblies(pdf_path):
     """{tag: assembly} read from the drawn notes on section sheets (then
     plan sheets). Raises ValueError when there are none to read."""
+    found = {}
+    doc = pymupdf.open(pdf_path)
+    for index, page in enumerate(doc):  # notes written as text: cheap, every sheet
+        if "CONSTRUCTION" not in page.get_text().upper():
+            continue
+        for tag, assembly in paragraph_build_ups(text_lines(pdf_path, index), index + 1).items():
+            if len(assembly["layers"]) > len(found.get(tag, {}).get("layers", [])):
+                found[tag] = assembly
+    if {"W1", "R1"} <= found.keys():
+        return found
     if not ocr.available():
+        if found:
+            return found
         raise ValueError("OCR not installed: drawn notes can't be read")
     sheets = index_sheets(pdf_path)
     order = sorted(
         sheets,
         key=lambda s: (0 if "SECTION" in s["title"] else 1 if "PLAN" in s["title"] else 2),
     )
-    found = {}
     for sheet in order:
         if not any(w in sheet["title"] for w in ("SECTION", "PLAN", "DETAIL")):
             continue

@@ -74,3 +74,34 @@ def test_slab_and_foundation_insulation():
     assert [x["material"] for x in found["F1"]["layers"]] == [
         "RIGID INSULATION UNDER SLAB", "GRANULAR BASE"]
     assert found["N1"]["layers"][0]["thickness_mm"] == 2 * 25.4
+
+
+def test_run_on_paragraph_note():
+    """US sets write the build-up as one run-on note under a heading."""
+    from embodied_carbon.callouts import paragraph_build_ups
+
+    rows = ["TYPICAL WALL CONSTRUCTION:",
+            "LAP SIDING OVER WATER RESISTIVE",
+            'BARRIER 1/2" CDX OR 7/16" OSB',
+            'SHEATHING2 X 6 #2 STUDS 16" ON',
+            "CENTER INTERMEDIATE FRAMING",
+            "(2) 2 X 6 OR 4 X 6 HEADER AT",
+            "WINDOW AND DOOR OPENINGS",
+            'R-21 INSULATION1/2" GYPSUM BOARD']
+    lines = [(t, pymupdf.Rect(100, 100 + 15 * i, 300, 112 + 15 * i)) for i, t in enumerate(rows)]
+    w1 = paragraph_build_ups(lines, 8)["W1"]
+    assert [(x["material"], round(x["thickness_mm"])) for x in w1["layers"]] == [
+        ("LAP SIDING", 8),
+        ("PLYWOOD SHEATHING", 13),
+        ("WOOD STUD FRAMING 38x140 @ 410MM", 140),
+        ("GLASS FIBRE BATT R21 IN CAVITY", 140),
+        ("GYPSUM BOARD", 13),
+    ]
+
+
+def test_stacked_fraction_keeps_board_size():
+    from embodied_carbon.callouts import layer
+
+    # 1/2" drawn as a stacked fraction reads apart as '2"': a 1/2" board
+    assert layer('2" GYPSUM BOARD', "ROOF")["thickness_mm"] == 12.7
+    assert layer('5/8" GYPSUM BOARD', "ROOF")["thickness_mm"] == 5 / 8 * 25.4

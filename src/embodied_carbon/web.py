@@ -7,6 +7,7 @@ then start the front end (see web/README.md).
 """
 
 import hmac
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from embodied_carbon.ranges import apply_profile
 from embodied_carbon.report import VERSION, report
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,12 +48,16 @@ def sample_sets():
 @app.get("/api/health")
 def health():
     from embodied_carbon import api, wallnet
+    from embodied_carbon.walls import wallnet_mode as wall_mode
 
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     return {
         "ok": True,
         "version": VERSION,
         "wall_model": wallnet.available(),  # model file found and loadable
+        # the model is used only when EC_WALLNET is auto or 1 (non-commercial
+        # training data: keep it off for paying customers)
+        "wall_model_on": wallnet.available() and wall_mode() != "0",
         "api_key": api.available(),
         # Console API keys start sk-ant-api; anything else won't work
         "api_key_looks_valid": key.startswith("sk-ant-api"),
@@ -66,22 +72,32 @@ def samples():
 ENGINES = ("hybrid", "rules", "api")  # api = old name for hybrid
 
 
+def with_profile(data, profile):
+    """profile: a builder spec profile as JSON (see ranges.apply_profile)."""
+    if not profile:
+        return data
+    try:
+        return apply_profile(data, json.loads(profile))
+    except (ValueError, AttributeError) as e:
+        raise HTTPException(400, f"builder profile: {e}") from e
+
+
 def check_engine(engine):
     if engine not in ENGINES:
         raise HTTPException(400, f"engine must be one of {', '.join(ENGINES)}")
 
 
 @app.get("/api/samples/{name}")
-def sample(name: str, engine: str = "hybrid"):
+def sample(name: str, engine: str = "hybrid", profile: str = ""):
     check_engine(engine)
     path = sample_sets().get(name)
     if path is None:  # only files we listed, never a path from the browser
         raise HTTPException(404, f"no drawing set called {name}")
-    return report(path, engine=engine)
+    return with_profile(report(path, engine=engine), profile)
 
 
 @app.post("/api/takeoff")
-def takeoff(file: UploadFile, engine: str = "hybrid"):
+def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = ""):
     """engine=hybrid (default): vector rules (+ wall model if installed),
     then Claude reads only what the rules couldn't (needs ANTHROPIC_API_KEY;
     without it, plain rules). engine=rules: never call Claude."""
@@ -92,8 +108,9 @@ def takeoff(file: UploadFile, engine: str = "hybrid"):
         path = Path(tmp) / Path(file.filename).name
         path.write_bytes(file.file.read())
         try:
-            return report(path, engine=engine) | {"name": path.stem}
+            data = report(path, engine=engine) | {"name": path.stem}
         except Exception as e:  # shown to the user as the reason
             raise HTTPException(
                 422, f"could not read this drawing set: {type(e).__name__}: {e}"
             ) from e
+    return with_profile(data, profile)

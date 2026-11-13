@@ -7,6 +7,9 @@ services:
       ENGINE_TOKEN: ${ENGINE_TOKEN:?set ENGINE_TOKEN}
       # optional: turns on engine=api (Claude reads schedules). Leave unset for rules only.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # wall model: off (0) by default because its training data is
+      # non-commercial. auto = use it on non-CMHC sets (demos only).
+      EC_WALLNET: ${EC_WALLNET:-0}
     ports:
       - "8710:8000"
     volumes:

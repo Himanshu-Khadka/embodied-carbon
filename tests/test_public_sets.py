@@ -72,6 +72,9 @@ def test_ground_plan_called_just_floor_plan():
         ("toronto/9602-LSH-0.pdf", 58.8),  # 9982 x 5893
         ("toronto/95ac-L2H-0.pdf", 108.2),  # two storeys
         ("toronto/9659-GSH-0.pdf", 23.8),  # 16' x 16', three plans on one sheet
+        # walls drawn as hatching, sheets not to scale: 24' x 24'
+        ("portland/adu-gable-roof-slab-grade-foundation.pdf", 53.5),
+        ("portland/adu-shed-roof-post-and-beam-foundation.pdf", 53.5),
     ],
 )
 def test_floor_area_matches_written_dimensions(name, area_m2):
@@ -91,3 +94,31 @@ def test_build_ups_read_from_drawn_notes():
     assert "GLASS FIBRE BATT R22 IN CAVITY" in wall
     assert any("ROOF FRAMING 38x286" in x["material"] for x in found["R1"]["layers"])
     assert {"F1", "N1"} <= found.keys()
+
+
+def test_windows_from_schedule_table_on_plan():
+    # Portland: WINDOW SCHEDULE table on the plan sheet, marks in hexagons
+    from embodied_carbon.openings import opening_takeoff
+
+    found = opening_takeoff(public("portland/adu-gable-roof-slab-grade-foundation.pdf"))
+    counts = {line["tag"]: (line["count"], line["width_mm"], line["height_mm"])
+              for line in found["lines"]}
+    assert counts == {"A": (1, 914, 914), "B": (3, 1219, 1219),
+                      "C": (1, 610, 1219), "D": (1, 914, 305)}
+    assert found["window_styles"]["WINDOW C"] == "FIXED"
+
+
+def test_windows_from_drawn_labels():
+    # Toronto: "24x48 / WINDOW" drawn as lines on the plan, read by OCR
+    pytest.importorskip("rapidocr_onnxruntime")
+    from embodied_carbon.openings import opening_takeoff
+
+    found = opening_takeoff(public("toronto/9659-GSH-0.pdf"))
+    assert [(x["tag"], x["count"]) for x in found["lines"]] == [("24x48", 3)]
+
+
+def test_overhang_note():
+    from embodied_carbon.roof import OVERHANG_NOTE
+
+    assert OVERHANG_NOTE.search('4:12 SLOPE 12" TYP OVERHANG UNLESS OTHERWISE NOTED').group(1) == "12"
+    assert OVERHANG_NOTE.search('24" OVERHANG').group(1) == "24"

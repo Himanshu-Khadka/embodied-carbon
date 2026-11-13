@@ -22,13 +22,13 @@ pytestmark = pytest.mark.slow
 
 HOUSES = {
     # name: (storeys, IFC net wall m2, IFC concrete m3 or None, total kgCO2e)
-    "AB_ADU_01": (1, 127, 18.0, 19630),
-    "AB_ADU_02": (2, 154, 17.3, 22872),
-    "AB_Rowhouse_01": (2, 303, 37.2, 56911),
-    "AB_Rowhouse_02": (2, 392, 53.1, 68250),
-    "AB_Fourplex_01": (2, 287, None, 44364),  # IFC slab modelled as 454 mm block
-    "AB_Fourplex_02": (3, 356, None, 64651),
-    "AB_Sixplex": (3, 377, None, 70567),
+    "AB_ADU_01": (1, 127, 18.0, 20056),
+    "AB_ADU_02": (2, 154, 17.3, 23352),
+    "AB_Rowhouse_01": (2, 303, 37.2, 58250),
+    "AB_Rowhouse_02": (2, 392, 53.1, 69501),
+    "AB_Fourplex_01": (2, 287, None, 44770),  # IFC slab modelled as 454 mm block
+    "AB_Fourplex_02": (3, 356, None, 66043),
+    "AB_Sixplex": (3, 377, None, 71875),
 }
 
 

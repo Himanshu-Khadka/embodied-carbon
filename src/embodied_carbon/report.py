@@ -18,10 +18,11 @@ from embodied_carbon.envelope import envelope_takeoff
 from embodied_carbon.floors import split_by_floor
 from embodied_carbon.fonts import readable
 from embodied_carbon.steel import PILE_LENGTH_M
+from embodied_carbon.ranges import carbon_range
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 12  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 17  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -115,7 +116,7 @@ def build_report(pdf_path, engine="hybrid"):
         if not line["material"]
     ]
     assumed = sum(row["kgco2e"] for row in r["boq"] if row["status"] == "assumed")
-    return {
+    data = {
         "version": VERSION,
         "name": name,
         # "hybrid" only when Claude actually filled something in
@@ -149,6 +150,9 @@ def build_report(pdf_path, engine="hybrid"):
         "areas_m2": r["areas"],
         "plans": plans,
     }
+    # low/high over the products the drawings leave open (ranges.py)
+    data["range"] = carbon_range(data)
+    return data
 
 
 def report(pdf_path, use_cache=True, engine="hybrid"):
