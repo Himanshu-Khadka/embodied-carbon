@@ -18,6 +18,7 @@ import pymupdf
 
 DPI = 250  # ~3500 px across a tabloid sheet: notes read reliably, ~4 s a sheet
 MIN_CONFIDENCE = 0.6
+TILE_PX, OVERLAP_PX = 1400, 200
 
 
 def available():
@@ -64,14 +65,34 @@ def page_lines(pdf_path, index):
         return []
     pix = page.get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
     image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w)
-    found, _ = _engine()(np.stack([image] * 3, axis=-1))
     k = 72 / DPI
     lines = []
-    for box, text, confidence in found or []:
-        if float(confidence) < MIN_CONFIDENCE:
-            continue
-        xs, ys = [p[0] * k for p in box], [p[1] * k for p in box]
-        lines.append((clean(text), pymupdf.Rect(min(xs), min(ys), max(xs), max(ys))))
+    # The OCR model shrinks big images, which loses small notes, so the
+    # sheet is read in overlapping tiles; a note cut by one tile's edge is
+    # whole in the next, and repeats are dropped.
+    height, width = image.shape
+    step = TILE_PX - OVERLAP_PX
+    for top in range(0, max(height - OVERLAP_PX, 1), step):
+        for left in range(0, max(width - OVERLAP_PX, 1), step):
+            tile = image[top:top + TILE_PX, left:left + TILE_PX]
+            if tile.min() > 200:
+                continue  # blank paper
+            found, _ = _engine()(np.stack([tile] * 3, axis=-1))
+            for box, text, confidence in found or []:
+                if float(confidence) < MIN_CONFIDENCE:
+                    continue
+                xs = [(left + p[0]) * k for p in box]
+                ys = [(top + p[1]) * k for p in box]
+                rect = pymupdf.Rect(min(xs), min(ys), max(xs), max(ys))
+                text = clean(text)
+                same = [i for i, (t, r) in enumerate(lines)
+                        if r.intersects(rect) and (r & rect).get_area() > 0.5 * min(r.get_area(), rect.get_area())]
+                if same:
+                    i = same[0]
+                    if len(text) > len(lines[i][0]):  # keep the uncut reading
+                        lines[i] = (text, rect)
+                    continue
+                lines.append((text, rect))
     return sorted(lines, key=lambda line: (line[1].y0, line[1].x0))
 
 

@@ -94,3 +94,24 @@ def test_build_ups_read_from_drawn_notes():
     assert "GLASS FIBRE BATT R22 IN CAVITY" in wall
     assert any("ROOF FRAMING 38x286" in x["material"] for x in found["R1"]["layers"])
     assert {"F1", "N1"} <= found.keys()
+
+
+def test_windows_from_schedule_table_on_plan():
+    # Portland: WINDOW SCHEDULE table on the plan sheet, marks in hexagons
+    from embodied_carbon.openings import opening_takeoff
+
+    found = opening_takeoff(public("portland/adu-gable-roof-slab-grade-foundation.pdf"))
+    counts = {line["tag"]: (line["count"], line["width_mm"], line["height_mm"])
+              for line in found["lines"]}
+    assert counts == {"A": (1, 914, 914), "B": (3, 1219, 1219),
+                      "C": (1, 610, 1219), "D": (1, 914, 305)}
+    assert found["window_styles"]["WINDOW C"] == "FIXED"
+
+
+def test_windows_from_drawn_labels():
+    # Toronto: "24x48 / WINDOW" drawn as lines on the plan, read by OCR
+    pytest.importorskip("rapidocr_onnxruntime")
+    from embodied_carbon.openings import opening_takeoff
+
+    found = opening_takeoff(public("toronto/9659-GSH-0.pdf"))
+    assert [(x["tag"], x["count"]) for x in found["lines"]] == [("24x48", 3)]

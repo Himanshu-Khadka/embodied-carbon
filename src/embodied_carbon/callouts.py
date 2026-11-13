@@ -103,7 +103,7 @@ def build_ups(lines, page):
     """{tag: assembly} from the headed notes on one sheet."""
     found = {}
     for i, (text, rect) in enumerate(lines):
-        m = HEADING.match(text)
+        m = HEADING.match(text.lstrip("- "))
         if not m:
             continue
         kind = m.group(1)
@@ -136,7 +136,7 @@ def build_ups(lines, page):
         tag = TAGS[kind]
         if len(layers) > len(found.get(tag, {}).get("layers", [])):
             found[tag] = {
-                "title": f"{text} (read from drawn notes, page {page})",
+                "title": f"{text.lstrip('- ')} (read from drawn notes, page {page})",
                 "layers": layers,
                 "ocr_page": page,
                 "notes": items,
