@@ -91,6 +91,43 @@ def face_gaps(lines, mm_per_pt):
     return gaps
 
 
+def wall_pieces(lines, mm_per_pt):
+    """Each face line paired with its nearest parallel partner (the same
+    pairing face_gaps uses), as one wall piece down the middle of the two:
+    (horizontal, centre, start, end, gap mm). For the drawing panel."""
+    pieces = []
+    for horizontal, parallel in lines.items():
+        for c, a0, a1 in parallel:
+            best = None
+            for c2, b0, b1 in parallel:
+                gap = (c2 - c) * mm_per_pt
+                lo, hi = max(a0, b0), min(a1, b1)
+                if (
+                    60 < gap < MAX_GAP_MM
+                    and (hi - lo) * mm_per_pt > MIN_PIECE_MM
+                    and (best is None or gap < best[4])
+                ):
+                    best = (horizontal, (c + c2) / 2, lo, hi, gap)
+            if best:
+                pieces.append(best)
+    # one piece per run of wall: join pieces in line that touch or overlap
+    pieces.sort(key=lambda p: (p[0], round(p[1]), p[2]))
+    joined = []
+    for p in pieces:
+        q = joined[-1] if joined else None
+        if (
+            q
+            and q[0] == p[0]
+            and abs(q[1] - p[1]) * mm_per_pt < 30
+            and abs(q[4] - p[4]) < 30
+            and p[2] <= q[3] + 1
+        ):
+            joined[-1] = (q[0], q[1], q[2], max(q[3], p[3]), q[4])
+        else:
+            joined.append(p)
+    return joined
+
+
 def pick_type(gap, types, tag_counts):
     """Closest P-type by thickness; near-ties go to the type tagged most."""
     ranked = sorted(types, key=lambda t: abs(types[t] - gap))
@@ -162,6 +199,10 @@ def partition_takeoff(pdf_path, walls=None, assemblies=None):
             for _, a0, a1 in side
         )
         gaps = face_gaps(lines, mm_per_pt)
+        pieces = [
+            p + (pick_type(p[4], types, tag_counts),)
+            for p in wall_pieces(lines, mm_per_pt)
+        ]
         paired = sum(gaps.values())
         by_type = defaultdict(float)
         for gap, metres in gaps.items():
@@ -196,6 +237,9 @@ def partition_takeoff(pdf_path, walls=None, assemblies=None):
                 "plan": f"page {index + 1} ({title})",
                 "page_index": index,
                 "faces_pt": lines,
+                # (horizontal, centre, start, end, gap mm, type) in PDF points
+                "pieces_pt": pieces,
+                "mm_per_pt": mm_per_pt,
                 "floor": view.split()[0],
                 "length_m": length,
                 "lengths_m": {t: length * s for t, s in share.items()},

@@ -271,7 +271,7 @@ table.plain { width: 100%; border-collapse: collapse; }
 @page final { size: letter portrait; margin: 12mm 14mm; }
 @media print {
   body:not(.print-final) .final-report { display: none !important; }
-  body.print-final main > .sheet { display: none; }
+  body.print-final main .sheet { display: none; }
   body.print-final .final-report { display: block; font-size: 10px; }
   .fr-page { position: relative; min-height: 250mm; break-after: page; padding-bottom: 14mm; }
   .fr-page:last-child { break-after: auto; }
@@ -388,3 +388,56 @@ button.tip { cursor: pointer; text-decoration: none; }
 .you-get dd { color: var(--ink-2); }
 
 @media print { .flash { animation: none; } }
+
+/* drawing panel: the plans beside the report; click a wall for its measurement */
+.desk.with-panel { display: grid; grid-template-columns: minmax(0, 1120px) 480px; gap: 20px; justify-content: center; align-items: start; padding: 0 20px; }
+.desk.with-panel .sheet { margin: 0; min-width: 0; padding: 48px 48px 56px; }
+.drawings { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; background: var(--paper); padding: 20px 24px 24px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
+.dp-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; border-bottom: 2px solid var(--rule-strong); margin-bottom: 12px; }
+.dp-head h2 { font-size: 16px; font-weight: 700; }
+.drawings .tabs { flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; }
+.drawings .tabs .code { font-size: 11px; color: inherit; }
+.dp-stage { position: relative; overflow: hidden; background: var(--plan-paper); border: 1px solid var(--rule); cursor: grab; touch-action: none; user-select: none; margin: 0 auto; }
+.dp-stage:active { cursor: grabbing; }
+.dp-layer { position: absolute; inset: 0; transform-origin: 0 0; }
+.dp-layer img { display: block; width: 100%; height: 100%; opacity: 0.55; pointer-events: none; }
+.dp-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wall .hit { stroke: transparent; stroke-width: 12px; cursor: pointer; }
+.wall .ink { stroke-width: 2.5px; pointer-events: none; stroke-linecap: square; }
+.wall.exterior .ink { stroke: var(--el-3); }
+.wall.interior .ink { stroke: var(--mat-4); }
+.wall.lit .ink { stroke-width: 4.5px; }
+.wall.picked .ink { stroke: var(--accent); stroke-width: 5px; }
+.wall.edited .ink { stroke-dasharray: 6 3; }
+.wall.removed .ink { stroke: var(--ink-3); stroke-dasharray: 2 4; stroke-width: 2px; }
+.dim { fill: var(--ink); stroke: var(--paper); paint-order: stroke; font-weight: 700; pointer-events: none; font-variant-numeric: tabular-nums; }
+.dp-zoom { position: absolute; top: 8px; right: 8px; display: flex; border: 1px solid var(--rule); background: var(--paper); }
+.dp-zoom button { border: 0; border-left: 1px solid var(--rule); background: none; min-width: 28px; height: 26px; padding: 0 8px; cursor: pointer; font-size: 13px; }
+.dp-zoom button:first-child { border-left: 0; }
+.dp-zoom button:hover:not(:disabled) { background: var(--hover); }
+.dp-zoom button:disabled { color: var(--ink-3); cursor: default; }
+.drawings .plan-legend { gap: 16px; flex-wrap: wrap; }
+.sw.exterior { background: var(--el-3); height: 3px; width: 14px; vertical-align: middle; }
+.sw.interior { background: var(--mat-4); height: 3px; width: 14px; vertical-align: middle; }
+.dp-groups { margin-top: 18px; width: 100%; }
+.dp-groups tr.pickable { cursor: pointer; }
+.dp-groups tr.pickable:hover td { background: var(--hover); }
+.dp-groups tr.picked td { font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.dp-hint { margin-top: 12px; }
+.dp-detail { margin-top: 22px; }
+.dp-detail h3 { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+.dp-detail h4 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
+.dp-facts { grid-template-columns: 1fr; }
+.dp-facts > div { padding: 7px 0; }
+.dp-actions { margin-top: 10px; }
+.dp-layers { width: 100%; }
+.dp-layers td { vertical-align: top; }
+.dp-layer-name { display: block; }
+.dp-layers .st { margin-right: 8px; }
+.dp-product { font-size: 12px; font-weight: 500; max-width: 230px; }
+.dp-swaps { list-style: none; padding: 0; margin: 0; }
+.dp-swaps li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+.thumb-open { all: unset; display: block; cursor: pointer; }
+.thumb-open:disabled { cursor: default; }
+.thumb-open:not(:disabled):hover .thumb { border-color: var(--ink); }
+.thumb-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
