@@ -40,7 +40,6 @@ def shifted_fonts(doc):
             for f in page.get_fonts()
             if f[2] == "Type0"
             and f[5] == "Identity-H"
-            and doc.xref_get_key(f[0], "ToUnicode")[0] == "null"
         }
         if not fonts:
             continue

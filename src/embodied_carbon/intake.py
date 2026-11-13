@@ -3,6 +3,7 @@
 # cover has sheet_no and title. Scale is blank only on M000, M300, M400 and
 # M500, where the drawings leave the SCALE: field empty.
 
+import re
 import sys
 from functools import cache
 
@@ -92,7 +93,71 @@ def index_sheets(pdf_path):
                     w for w in between if w[0].height > 0.8 * tallest
                 )
 
+    if not any(r["title"] for r in records):
+        # No CMHC-style labels anywhere: read the title blocks generically.
+        records = generic_index(doc)
     doc.close()
+    return records
+
+
+SHEET_NO = re.compile(r"^[A-Z]{0,3}[-.]?\d{1,3}(\.\d{1,2})?([-.][A-Z0-9]{1,2})?$")
+SCALE_TEXT = re.compile(r"(\d+(/\d+)?\"?\s*=\s*1'|1\s*:\s*\d+|NTS|N\.T\.S)", re.IGNORECASE)
+LABELS = ("SHEET", "TITLE", "SCALE", "DATE", "DRAWING", "DRAWN", "CHECKED", "PROJECT",
+          "REVISION", "NO.", "ISSUE")
+
+
+def zone_lines(page):
+    """(size, text, rect) for each text line in the title-block strips: the
+    right 22% and the bottom 20% of the sheet as displayed (rotated text and
+    rotated pages included)."""
+    width, height = page.rect.width, page.rect.height
+    out = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            text = " ".join(s["text"] for s in line["spans"]).strip()
+            if not text:
+                continue
+            rect = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
+            if rect.x0 > 0.78 * width or rect.y0 > 0.80 * height:
+                size = max(s["size"] for s in line["spans"])
+                out.append((size, " ".join(text.upper().split()), rect))
+    return out
+
+
+def generic_index(doc):
+    """Sheet number, title and scale for title blocks without CMHC's
+    "SHEET TITLE:" / "SHEET NO:" labels (e.g. Toronto and Portland sets).
+
+    Sheet number: the biggest short code like A2, 03-A or S-101.
+    Title: the biggest other line that isn't repeated on most sheets
+    (the project name and the office address are)."""
+    pages = [zone_lines(page) for page in doc]
+    counts = {}
+    for lines in pages:
+        for text in {t for _, t, _ in lines}:
+            counts[text] = counts.get(text, 0) + 1
+    repeated = {t for t, n in counts.items() if len(pages) > 2 and n > len(pages) / 2}
+
+    records = []
+    for number, lines in enumerate(pages, start=1):
+        record = {"page": number, "sheet_no": "", "title": "", "scale": ""}
+        records.append(record)
+        codes = [(s, t) for s, t, _ in lines if SHEET_NO.match(t)]
+        if codes:
+            record["sheet_no"] = max(codes)[1]
+        titles = [
+            (s, t)
+            for s, t, _ in lines
+            if t not in repeated
+            and not SHEET_NO.match(t)
+            and sum(c.isalpha() for c in t) >= 4
+            and not t.startswith(LABELS)
+        ]
+        if titles and record["sheet_no"]:
+            record["title"] = max(titles)[1]
+        scales = [t for _, t, _ in lines if SCALE_TEXT.search(t)]
+        if scales:
+            record["scale"] = SCALE_TEXT.search(scales[0]).group(0)
     return records
 
 
@@ -123,6 +188,12 @@ def find_sheet(pdf_path, title_start, discipline="A"):
             hit = title.startswith(name) or (name != title_start and name in title)
             if sheet["sheet_no"].startswith(discipline) and hit:
                 return sheet["page"] - 1, title
+    # Small sets often put everything on A sheets or number sheets 01, 02...
+    # with no discipline letter: take the title from any sheet.
+    for name in (title_start, *SHEET_SYNONYMS.get(title_start, ())):
+        for sheet in index_sheets(pdf_path):
+            if sheet["title"].startswith(name):
+                return sheet["page"] - 1, sheet["title"]
     found = page_with_heading(pdf_path, title_start)
     if found is not None:
         return found, title_start
@@ -162,9 +233,12 @@ def floor_plans(pdf_path):
     (e.g. "- ENHANCED ACCESSIBILITY") is another layout of the same floor.
     """
     plans = []
-    for names in FLOORS:
-        for floor in names:
-            view = f"{floor} FLOOR PLAN"
+    for storey, names in enumerate(FLOORS):
+        views = [f"{floor} FLOOR PLAN" for floor in names]
+        if storey == 0:
+            # Smaller sets title the bottom storey just "FLOOR PLAN".
+            views.append("FLOOR PLAN")
+        for view in views:
             try:
                 index, title = find_sheet(pdf_path, view)
             except ValueError:

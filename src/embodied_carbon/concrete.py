@@ -7,6 +7,7 @@ geometry, reads their depths from the plan notes, and returns volumes.
 import csv
 import re
 import sys
+from functools import cache
 from pathlib import Path
 
 import pymupdf
@@ -24,6 +25,9 @@ def find_foundation_plan(pdf_path):
     """Return the 0-based page index of the structural foundation plan."""
     for sheet in index_sheets(pdf_path):
         if sheet["sheet_no"].startswith("S") and sheet["title"] == "FOUNDATION PLAN":
+            return sheet["page"] - 1
+    for sheet in index_sheets(pdf_path):  # sets without S sheets
+        if sheet["title"].startswith("FOUNDATION"):
             return sheet["page"] - 1
     raise ValueError("no structural FOUNDATION PLAN sheet found")
 
@@ -57,7 +61,123 @@ def view_scale(page, view_title):
     scales = {scale_in(b[4]) for b in page.get_text("blocks")} - {None}
     if len(scales) == 1:
         return scales.pop()
+    # No scale printed as text (often drawn as lines, or left out): work it
+    # out from the dimension strings and the lines they label.
+    found = scale_from_dimensions(page)
+    if found:
+        return found
     raise ValueError(f"no scale found next to {view_title!r}")
+
+
+# Scales used on house drawings: imperial (1/4" = 1'-0" is 48) and metric.
+COMMON_SCALES = (24, 32, 48, 50, 64, 75, 96, 100, 125, 150, 192, 200)
+FEET_INCHES = re.compile(r"^(\d{1,3})'(?:\s*-?\s*(\d{1,2})(?:\s+(\d)/(\d))?\")?$")
+
+
+def dimension_values_mm(page):
+    """Lengths written on the sheet: 36' / 14'-10" / [10973], in mm, with
+    the word's rectangle. Only 1 m and over, so door widths don't swamp it."""
+    values = []
+    for word in page.get_text("words"):
+        text = word[4].strip()
+        match = FEET_INCHES.match(text)
+        if match:
+            feet, inches = int(match.group(1)), int(match.group(2) or 0)
+            value = (feet * 12 + inches) * 25.4
+        elif re.fullmatch(r"\[\d{4,5}\]", text):
+            value = float(text[1:-1])
+        else:
+            continue
+        if value >= 1000:
+            values.append((value, pymupdf.Rect(word[:4])))
+    return values
+
+
+def dimension_span(rect, segments):
+    """Length in points of the dimension line a number labels: the run of
+    collinear horizontal (or vertical, for turned text) segments next to the
+    number, joined across the gap left for the text. None if not found."""
+    vertical = rect.height > 1.5 * rect.width
+    centre = (rect.tl + rect.br) / 2
+    across, along = (centre.x, centre.y) if vertical else (centre.y, centre.x)
+    size = min(rect.width, rect.height)
+    runs = []
+    for (a, b) in segments:
+        if (abs(a.x - b.x) < 0.5) != vertical:
+            continue
+        level = a.x if vertical else a.y
+        if abs(level - across) > 2.5 * size:
+            continue
+        lo, hi = sorted((a.y, b.y) if vertical else (a.x, b.x))
+        runs.append((round(level, 1), lo, hi))
+    best = None
+    for level in {r[0] for r in runs}:
+        parts = sorted((lo, hi) for lv, lo, hi in runs if abs(lv - level) < 0.6)
+        merged = []
+        for lo, hi in parts:
+            gap = max(rect.width, rect.height) + 3 * size
+            if merged and lo - merged[-1][1] <= gap:
+                merged[-1][1] = max(merged[-1][1], hi)
+            else:
+                merged.append([lo, hi])
+        for lo, hi in merged:
+            covers = lo - size <= along <= hi + size and hi - lo > 4 * size
+            if covers and (best is None or abs(level - across) < best[0]):
+                best = (abs(level - across), hi - lo)
+    return best[1] if best else None
+
+
+@cache
+def dimension_votes(pdf_path, index):
+    """{scale: how many written dimensions (36', [10973]) agree on it} for one
+    sheet. Each number is paired with the dimension line it sits on; written
+    mm / drawn length gives a scale, snapped to a common one within 2%."""
+    page = pymupdf.open(pdf_path)[index]
+    segments = [
+        (item[1], item[2])
+        for drawing in page.get_drawings()
+        for item in drawing["items"]
+        if item[0] == "l"
+        and (abs(item[1].x - item[2].x) < 0.5 or abs(item[1].y - item[2].y) < 0.5)
+    ]
+    votes = {}
+    for value, rect in dimension_values_mm(page):
+        length = dimension_span(rect, segments)
+        if not length:
+            continue
+        scale = value / length / PT_TO_MM
+        near = min(COMMON_SCALES, key=lambda c: abs(c - scale))
+        if abs(near - scale) <= 0.02 * near:
+            votes[near] = votes.get(near, 0) + 1
+    return votes
+
+
+def clear_winner(votes):
+    ranked = sorted(votes.items(), key=lambda kv: -kv[1]) + [(None, 0), (None, 0)]
+    (best, top), (_, second) = ranked[0], ranked[1]
+    if best and top >= 3 and top > second:
+        return best
+    return None
+
+
+def scale_from_dimensions(page):
+    """Scale read from the dimension strings, or None.
+
+    From this sheet when one common scale clearly wins; otherwise the clear
+    winner over all the set's sheets, if this sheet has a match at it or no
+    readable dimensions at all (a set's plans are usually drawn at one scale)."""
+    path = page.parent.name
+    votes = dimension_votes(path, page.number)
+    if clear_winner(votes):
+        return clear_winner(votes)
+    total = {}
+    for index in range(len(page.parent)):
+        for scale, hits in dimension_votes(path, index).items():
+            total[scale] = total.get(scale, 0) + hits
+    best = clear_winner(total)
+    if best and (votes.get(best) or not votes):
+        return best
+    return None
 
 
 def concrete_outline(page):

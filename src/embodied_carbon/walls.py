@@ -39,6 +39,11 @@ TOP_LEVEL = ("TOP OF ROOF", "T/O ROOF", "T/0 ROOF")
 DEFAULT_STOREY_M = 2.7  # 2.4 m ceiling + floor depth, when no level markers
 
 
+# Gap that still counts as the same building when grouping wall pieces
+# (doors and windows are closed later; details sit further away).
+CLUSTER_MM = 400
+
+
 def wall_stroke(page):
     """Line weight of the cut walls: CMHC sets use 1.42 pt; otherwise the
     heaviest black weight that draws a lot of line (walls are the boldest
@@ -156,12 +161,31 @@ def ortho_hull(walls, step):
     return unary_union(rows).intersection(unary_union(cols))
 
 
+def main_cluster(pieces, reach):
+    """Wall pieces of the building only: the group of pieces (each within
+    `reach` of the next) that spans the most ground. Other sets often put a
+    detail, a key or notes on the plan sheet in the same heavy line; those
+    sit apart from the building and are dropped. CMHC sets don't need this."""
+    groups = unary_union([p.buffer(reach / 2) for p in pieces])
+    groups = list(getattr(groups, "geoms", [groups]))
+    if len(groups) < 2:
+        return pieces
+    tree = STRtree(pieces)
+    best = max(groups, key=lambda g: g.envelope.area)
+    return [pieces[i] for i in tree.query(best, "intersects")]
+
+
 def exterior_outline(page, mm_per_pt):
     """Outside face of the exterior walls, as one polygon in PDF points."""
     half = BAND_MM / mm_per_pt
-    walls = close_along_walls(
-        wall_pieces(page, half, mm_per_pt), GAP_CLOSE_M * 1000 / mm_per_pt
-    )
+    pieces = wall_pieces(page, half, mm_per_pt)
+    try:
+        cmhc = wall_stroke(page) == WALL_STROKE
+    except ValueError:
+        cmhc = False
+    if not cmhc:
+        pieces = main_cluster(pieces, CLUSTER_MM / mm_per_pt)
+    walls = close_along_walls(pieces, GAP_CLOSE_M * 1000 / mm_per_pt)
     inside = ortho_hull(walls, SCAN_MM / mm_per_pt)
     main = max(getattr(inside, "geoms", [inside]), key=lambda g: g.area)
     outline = Polygon(main.exterior).buffer(-half, join_style=2)
