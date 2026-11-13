@@ -925,11 +925,29 @@ def foundation_sizes(pdf_path):
     with the page they are on. Missing ones are left out."""
     found = {}
     doc = pymupdf.open(pdf_path)
+    inch = 0.0254
     for sheet in index_sheets(pdf_path):
-        if not sheet["sheet_no"].startswith("S"):
+        structural = sheet["sheet_no"].startswith("S")
+        if not structural and not sheet["title"].startswith(("FOUNDATION", "SPECIFICATION")):
             continue
         text = " ".join(doc[sheet["page"] - 1].get_text().upper().split())
         page = sheet["page"]
+        # Imperial notes (e.g. Toronto: 4"x16" CONCRETE FOOTING, 8" CONCRETE
+        # BLOCK FOUNDATION WALL, 3" CONCRETE BASE).
+        m = re.search(r"(\d{1,2})\"\s*X\s*(\d{1,2})\"\s*(?:CONCRETE |CONC\.? )?(?:STRIP )?FOOTING", text)
+        if m and "footing" not in found:
+            a, b = sorted(int(v) * inch for v in m.groups())
+            found["footing"] = ((b, a), page)
+        m = re.search(r"(\d{1,2})\"\s*(CONCRETE BLOCK|CMU|CONCRETE|CONC\.?) FOUNDATION WALL", text)
+        if m and "wall" not in found:
+            kind = "CMU" if m.group(2) in ("CONCRETE BLOCK", "CMU") else "CONCRETE"
+            found["wall"] = ((int(m.group(1)) * inch, kind), page)
+        m = re.search(r"FOOTINGS SHALL BE .{0,60}?\((\d{3,4})\s*MM\) BELOW (?:FINISHED )?GRADE", text)
+        if m and "depth" not in found:
+            found["depth"] = (int(m.group(1)) / 1000, page)
+        m = re.search(r"(\d(?:\.\d)?)\"\s*CONCRETE (?:BASE|SLAB|FLOOR)", text)
+        if m and "slab" not in found:
+            found["slab"] = (float(m.group(1)) * inch, page)
         m = re.search(
             r"(\d{3})\s*(?:MM\s*)?X\s*(\d{3})\s*(?:MM\s*)?STRIP FOOTING", text
         )
@@ -1019,6 +1037,13 @@ AREA_TEXT = re.compile(
     r"[^\d]{0,40}?([\d,]+(?:\.\d+)?)\s*(M2|M\u00b2|SQ\.?\s*M|SQ\.?\s*FT|SF|FT2|FT\u00b2)",
 )
 
+# Area written before what it measures: "PROPOSED 576 SF DETACHED ACCESSORY
+# DWELLING UNIT" (US ADU sets).
+AREA_BEFORE = re.compile(
+    r"([\d,]+(?:\.\d+)?)\s*(SF|SQ\.?\s*FT|FT2|M2|SQ\.?\s*M)\s+(?:DETACHED\s+|ATTACHED\s+)?"
+    r"(?:ACCESSORY DWELLING UNIT|ADU|DWELLING UNIT|GARDEN SUITE|LANEWAY SUITE|HOUSE)"
+)
+
 
 def text_floor_area(doc):
     """Biggest floor area printed on the drawings (area tables, code
@@ -1027,7 +1052,7 @@ def text_floor_area(doc):
     for index, page in enumerate(doc):
         text = " ".join(page.get_text().upper().split())
         storeys = re.search(r"NUMBER OF STOREYS\s*(\d)", text)
-        for match in AREA_TEXT.finditer(text):
+        for match in [*AREA_TEXT.finditer(text), *AREA_BEFORE.finditer(text)]:
             value, unit = match.groups()
             m2 = float(value.replace(",", ""))
             if "F" in unit:

@@ -20,7 +20,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from embodied_carbon import wallnet
-from embodied_carbon.concrete import PT_TO_MM, view_scale
+from embodied_carbon.concrete import PT_TO_MM, dimension_values_mm, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans
 from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.roof import roof_takeoff
@@ -195,6 +195,37 @@ def exterior_outline(page, mm_per_pt):
     return outline.simplify(100 / mm_per_pt)
 
 
+def calibrate(page, outline, mm_per_pt):
+    """Check the measured building against its written overall dimensions
+    and correct the scale when the plan isn't drawn at the scale we took
+    (e.g. sheets marked NOT TO SCALE). Returns a new mm per point, or None
+    when a side already agrees with a written dimension (3%), the length
+    is within 15% of one, or rescaling the length to the biggest written
+    dimension doesn't make the depth match one too.
+    CMHC sets print their scale and are left alone."""
+    try:
+        if wall_stroke(page) == WALL_STROKE:
+            return None
+    except ValueError:
+        return None
+    written = sorted({v for v, _ in dimension_values_mm(page) if v >= 2000})
+    if not written:
+        return None
+    x0, y0, x1, y1 = outline.bounds
+    short, long = sorted([(x1 - x0) * mm_per_pt, (y1 - y0) * mm_per_pt])
+
+    def matched(size, tolerance):
+        return any(abs(v - size) <= tolerance * v for v in written)
+
+    if matched(long, 0.03) or matched(short, 0.03) or matched(long, 0.15):
+        return None  # scale agrees (a porch or bay can widen one side a bit)
+    # The overall dimension is the biggest number written on the plan.
+    k = written[-1] / long
+    if matched(short * k, 0.03) or abs(short - long) < 0.03 * long:
+        return mm_per_pt * k
+    return None
+
+
 def wall_lengths(outline, mm_per_pt):
     """Length of each straight wall run in m (jogs under 100 mm merged)."""
     coords = list(outline.exterior.coords)
@@ -304,6 +335,10 @@ def wall_takeoff(pdf_path):
         page = doc[index]
         mm_per_pt = PT_TO_MM * view_scale(page, view)
         outline = exterior_outline(page, mm_per_pt)
+        fixed = calibrate(page, outline, mm_per_pt)
+        if fixed:
+            mm_per_pt = fixed
+            outline = exterior_outline(page, mm_per_pt)
         x0, y0, x1, y1 = outline.bounds
         perimeter = outline.length * mm_per_pt / 1000
         storeys.append(
