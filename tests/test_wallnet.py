@@ -65,7 +65,7 @@ def test_no_model_falls_back_to_rule(monkeypatch):
 def test_forced_rule_with_no_heavy_lines_raises(monkeypatch):
     _doc, page = plan_page(width=0.2)
     monkeypatch.setenv("EC_WALLNET", "0")
-    with pytest.raises(ValueError, match="no heavy wall lines"):
+    with pytest.raises(ValueError, match="no heavy (or hatched )?wall lines"):
         walls.wall_segments(page)
 
 

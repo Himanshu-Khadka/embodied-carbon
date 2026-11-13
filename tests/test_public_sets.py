@@ -72,6 +72,9 @@ def test_ground_plan_called_just_floor_plan():
         ("toronto/9602-LSH-0.pdf", 58.8),  # 9982 x 5893
         ("toronto/95ac-L2H-0.pdf", 108.2),  # two storeys
         ("toronto/9659-GSH-0.pdf", 23.8),  # 16' x 16', three plans on one sheet
+        # walls drawn as hatching, sheets not to scale: 24' x 24'
+        ("portland/adu-gable-roof-slab-grade-foundation.pdf", 53.5),
+        ("portland/adu-shed-roof-post-and-beam-foundation.pdf", 53.5),
     ],
 )
 def test_floor_area_matches_written_dimensions(name, area_m2):

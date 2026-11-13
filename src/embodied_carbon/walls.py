@@ -7,6 +7,7 @@ mono-pitch roof) from the roof faces on the roof plan. Net area = gross minus wi
 exterior doors on all floors.
 """
 
+import math
 import os
 import re
 import sys
@@ -16,7 +17,7 @@ from itertools import pairwise
 import pymupdf
 from shapely import STRtree
 from shapely.affinity import translate
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from embodied_carbon import wallnet
@@ -100,8 +101,40 @@ def wall_segments(page, mm_per_pt=None):
             if stroke is None or mode == "1":
                 raise
     if stroke is None:
-        raise ValueError("no heavy wall lines found on the plan")
+        return hatch_segments(page)
     return stroke_segments(page, stroke)
+
+
+def hatch_segments(page):
+    """Wall lines on plans that show walls by hatching (thin outlines with
+    45-degree lines between, e.g. a "2x6 WALL" legend) rather than by a
+    heavy line: straight black lines that hatch lines end on. A dimension
+    line also has 45-degree ticks, but they cross it in the middle."""
+    diagonal, straight = [], []
+    for drawing in page.get_drawings():
+        color = drawing.get("color")
+        if not color or max(color) > BLACK:
+            continue
+        for a, b in drawing_segments(drawing):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length = math.hypot(dx, dy)
+            angle = math.degrees(math.atan2(dy, dx)) % 90
+            if 1 < length < 60 and abs(angle - 45) < 5:
+                diagonal.append((a, b))
+            elif length > 5 and (abs(dx) < 0.1 or abs(dy) < 0.1):
+                straight.append(LineString([a, b]))
+    if len(diagonal) < 20 or not straight:
+        raise ValueError("no heavy or hatched wall lines found on the plan")
+    ends = [Point(p) for pair in diagonal for p in pair]
+    tree = STRtree(ends)
+    found = []
+    for line in straight:
+        touching = tree.query(line, "dwithin", 1.0)
+        if len(touching) >= 3:
+            found.append(tuple(line.coords))
+    if not found:
+        raise ValueError("no heavy or hatched wall lines found on the plan")
+    return found
 
 
 def wall_pieces(page, half_band, mm_per_pt=None):
@@ -216,7 +249,7 @@ def calibrate(page, outline, mm_per_pt):
         if wall_stroke(page) == WALL_STROKE:
             return None
     except ValueError:
-        return None
+        pass  # no heavy wall line (hatched walls): not a CMHC set
     written = sorted({v for v, _ in dimension_values_mm(page) if v >= 2000})
     if not written:
         return None
@@ -226,6 +259,16 @@ def calibrate(page, outline, mm_per_pt):
     def matched(size, tolerance):
         return any(abs(v - size) <= tolerance * v for v in written)
 
+    # Both sides a few % off written dimensions by the same factor: the
+    # scale is slightly off (sheets plotted to fit the paper), fine-tune it.
+    near_long = min(written, key=lambda v: abs(v - long))
+    near_short = min(written, key=lambda v: abs(v - short))
+    k_long, k_short = near_long / long, near_short / short
+    if (
+        abs(k_long - k_short) <= 0.01
+        and 0.005 < abs(k_long - 1) <= 0.08
+    ):
+        return mm_per_pt * (k_long + k_short) / 2
     if matched(long, 0.03) or matched(short, 0.03) or matched(long, 0.15):
         return None  # scale agrees (a porch or bay can widen one side a bit)
     # The overall dimension is the biggest number written on the plan.

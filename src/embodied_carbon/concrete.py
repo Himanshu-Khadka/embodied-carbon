@@ -177,6 +177,33 @@ def scale_from_dimensions(page):
     best = clear_winner(total)
     if best and (votes.get(best) or not votes):
         return best
+    return drawn_ratio(path, page.number)
+
+
+@cache
+def drawn_ratio(pdf_path, index):
+    """Scale of a sheet not drawn to a standard scale (NOT TO SCALE plots
+    fitted to the paper): written length / drawn length of the biggest
+    dimensions, when two of the three biggest agree within 2%. Not snapped
+    to a common scale; walls.calibrate checks it against the building."""
+    page = pymupdf.open(pdf_path)[index]
+    segments = [
+        (item[1], item[2])
+        for drawing in page.get_drawings()
+        for item in drawing["items"]
+        if item[0] == "l"
+        and (abs(item[1].x - item[2].x) < 0.5 or abs(item[1].y - item[2].y) < 0.5)
+    ]
+    ratios = []
+    for value, rect in sorted(dimension_values_mm(page), key=lambda v: -v[0]):
+        length = dimension_span(rect, segments)
+        if length:
+            ratios.append(value / length / PT_TO_MM)
+        if len(ratios) == 3:
+            break
+    for a, b in [(0, 1), (0, 2), (1, 2)]:
+        if b < len(ratios) and abs(ratios[a] - ratios[b]) <= 0.02 * ratios[a]:
+            return round((ratios[a] + ratios[b]) / 2, 2)
     return None
 
 
