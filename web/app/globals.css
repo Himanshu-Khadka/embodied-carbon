@@ -441,3 +441,9 @@ button.tip { cursor: pointer; text-decoration: none; }
 .thumb-open:disabled { cursor: default; }
 .thumb-open:not(:disabled):hover .thumb { border-color: var(--ink); }
 .thumb-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.wall-tip { position: fixed; z-index: 40; width: 340px; background: var(--paper); border: 1px solid var(--ink); padding: 10px 12px; font-size: 12px; pointer-events: none; }
+.wall-tip b { font-size: 13px; }
+.wall-tip table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.wall-tip td { padding: 3px 0; border-top: 1px solid var(--rule); vertical-align: top; }
+.wall-tip td + td { padding-left: 10px; }
+.wall-tip tfoot td { font-weight: 600; border-top: 1px solid var(--ink); }
