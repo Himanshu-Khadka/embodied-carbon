@@ -8,10 +8,12 @@ import { floorOf, floorStops, WHOLE } from "@/lib/floors";
 import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
-import type { ActiveSwaps, Facts, Report } from "@/lib/types";
+import type { ActiveSwaps, Facts, PileSizes, Report } from "@/lib/types";
 import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
 import { swapPerUnit } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
+import { PileTable } from "./PileTable";
+import { type PileEdits, pileCsv, withPileEdits } from "@/lib/piles";
 import { DrawingPanel, type DrawingPick } from "./DrawingPanel";
 import { Donut, type Slice } from "./Donut";
 import { FinalReport } from "./FinalReport";
@@ -57,6 +59,7 @@ export function Results({ report: R }: { report: Report }) {
   const [drawPick, setDrawPick] = useState<DrawingPick | null>(null);
   const [wallEdits, setWallEdits] = useState<WallEdits>({});
   const [picks, setPicks] = useState<Picks>({});
+  const [pileEdits, setPileEdits] = useState<PileEdits>({});
   const ratios = useMemo(() => pickRatios(R, picks), [R, picks]);
   const sheetRef = useRef<HTMLElement>(null);
   const [sheetBox, setSheetBox] = useState<{ left: number; width: number } | null>(null);
@@ -147,11 +150,30 @@ export function Results({ report: R }: { report: Report }) {
   const focusKg = focus ? rows.filter((i) => matches(R, i, focus)).reduce((a, i) => a + s.kg[i], 0) : rowsKg;
   const pick = (f: Focus) => setPin(sameFocus(pin, f) ? null : f);
 
+  // pile sizes: only rows of types whose sizes changed are rescaled; others keep typed quantities
+  const editPiles = (id: string, sizes: Partial<PileSizes>) => {
+    const next: PileEdits = id ? { ...pileEdits, [id]: { ...pileEdits[id], ...sizes } } : {};
+    const base = R.boq.map((r) => r.qty);
+    const after = withPileEdits(R, base, next);
+    const before = withPileEdits(R, base, pileEdits);
+    const pileRows = new Set((R.piles ?? []).map((t) => t.row));
+    setQty(qty.map((q, i) => (after[i] !== before[i] || (!id && pileRows.has(i)) ? after[i] : q)));
+    setPileEdits(next);
+    if (!id) setFacts({ ...facts, pile: R.pile_length_m || 6 });
+  };
   const setPile = (v: string) => {
     const n = parseFloat(v);
     if (!(n > 0)) return;
     setFacts({ ...facts, pile: n });
-    setQty(withPileLength(R, qty, n));
+    if (R.piles?.length) {
+      // the fact sets every type; a type's own length still wins
+      const next: PileEdits = { ...pileEdits, all: { ...pileEdits.all, length_m: n } };
+      const base = R.boq.map((r) => r.qty);
+      const after = withPileEdits(R, base, next);
+      const before = withPileEdits(R, base, pileEdits);
+      setQty(qty.map((q, i) => (after[i] !== before[i] ? after[i] : q)));
+      setPileEdits(next);
+    } else setQty(withPileLength(R, qty, n));
   };
   const setArea = (v: string) => {
     const a = parseFloat(v) > 0 ? v : "";
@@ -160,7 +182,7 @@ export function Results({ report: R }: { report: Report }) {
   };
   const downloadCsv = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios)], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios) + pileCsv(R, pileEdits)], { type: "text/csv" }));
     a.download = `${R.name}_materials.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
@@ -483,6 +505,8 @@ export function Results({ report: R }: { report: Report }) {
         </section>
       )}
 
+      <PileTable report={R} edits={pileEdits} kg={s.kg} onEdit={editPiles} />
+
       <MaterialsTable
         ref={tableRef}
         report={R}
@@ -502,6 +526,7 @@ export function Results({ report: R }: { report: Report }) {
         onReset={() => {
           setQty(R.boq.map((r) => r.qty));
           setWallEdits({});
+          setPileEdits({});
         }}
         onCsv={downloadCsv}
         locate={locate}

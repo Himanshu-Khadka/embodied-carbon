@@ -22,6 +22,7 @@ rows the drawings leave open; anything the drawings name wins.
 """
 
 from embodied_carbon.envelope import load_factors
+from embodied_carbon.piles import mass_kg, resize_report
 from embodied_carbon.substitutions import rank_swaps
 
 # role -> (basis, {material: label}); first material is not special
@@ -74,9 +75,13 @@ def role_of(row):
                  if row["material"] in products), None)
 
 
-def options(row, role, pile_length_m, factors):
+def options(row, role, pile_length_m, factors, pile_type=None):
     """[(label, kgCO2e)] for this row under each product or length."""
     if role == "pile":
+        if pile_type:  # the helices stay the same; only the shaft grows
+            each = pile_type["kg_each"]
+            return [(f"{m:g} m piles", row["kgco2e"] * mass_kg(pile_type | {"length_m": m}) / each)
+                    for m in PILE_RANGE_M]
         return [(f"{m:g} m piles", row["kgco2e"] * m / pile_length_m)
                 for m in PILE_RANGE_M]
     _, products = ROLES[role]
@@ -91,13 +96,14 @@ def carbon_range(data, factors=None):
     pile = data.get("pile_length_m") or 6.0
     low = high = data["total_kg"]
     lines, fixed = [], 0.0
+    types = {t["id"]: t for t in data.get("piles") or []}
     for i, row in enumerate(data["boq"]):
         role = role_of(row)
         if role is None:
             if row["status"] == "assumed":
                 fixed += row["kgco2e"]
             continue
-        opts = options(row, role, pile, factors)
+        opts = options(row, role, pile, factors, types.get(row.get("pile_type")))
         lo, hi = min(opts, key=lambda o: o[1]), max(opts, key=lambda o: o[1])
         low += lo[1] - row["kgco2e"]
         high += hi[1] - row["kgco2e"]
@@ -108,21 +114,59 @@ def carbon_range(data, factors=None):
             "fixed_kg": fixed}
 
 
+def retotal(data, boq, factors, **extra):
+    """The report with a new BoQ: totals, splits, swaps and range redone."""
+    total = sum(r["kgco2e"] for r in boq)
+    by_floor, categories = dict.fromkeys(data.get("by_floor") or {}, 0.0), {}
+    for r in boq:
+        if "floor" in r:
+            by_floor[r["floor"]] = by_floor.get(r["floor"], 0.0) + r["kgco2e"]
+        categories[r["category"]] = categories.get(r["category"], 0.0) + r["kgco2e"]
+    assumed = sum(r["kgco2e"] for r in boq if r["status"] == "assumed")
+    out = data | extra | {"boq": boq, "total_kg": total,
+                          "assumed_share": assumed / total if total else 0.0,
+                          "by_floor": by_floor,
+                          "categories": dict(sorted(categories.items(), key=lambda kv: -kv[1])),
+                          "swaps": rank_swaps(boq, total)}
+    if data.get("floor_area_m2"):
+        out["intensity"] = total / data["floor_area_m2"]
+    out["range"] = carbon_range(out, factors)
+    return out
+
+
+def apply_pile_sizes(data, sizes, factors=None):
+    """The report with pile sizes the user entered: {"all": {...}, "P1": {...}}
+    with any of od_mm, wall_mm, length_m, helices, helix_mm, helix_t_mm.
+    These win over the drawings."""
+    if not sizes:
+        return data
+    data, changed = resize_report(data, sizes, "entered")
+    return retotal(data, data["boq"], factors or load_factors(), pile_sizes=sizes)
+
+
 def apply_profile(data, profile, factors=None):
     """The report with a builder's stated choices in place of our picks.
 
     profile: {"name": "...", "cladding": "vinyl_siding", "roofing": ...,
-    "cavity": ..., "loose_fill": ..., "rigid": ..., "pile_length_m": 7.5}
+    "cavity": ..., "loose_fill": ..., "rigid": ..., "pile_length_m": 7.5,
+    "piles": {"all": {"helices": 2}, "P2": {"od_mm": 168.3, "wall_mm": 7.11}}}
+    Pile sizes from a profile fill only what the drawings leave out.
     """
     factors = factors or load_factors()
     name = profile.get("name") or "builder profile"
     pile = data.get("pile_length_m") or 6.0
-    boq, changed = [], []
+    changed = []
+    given = {k: dict(v) for k, v in (profile.get("piles") or {}).items()}
+    if profile.get("pile_length_m"):
+        given["all"] = {"length_m": float(profile["pile_length_m"])} | given.get("all", {})
+    if data.get("piles") and given:
+        data, changed = resize_report(data, given, "profile", only_assumed=True)
+    boq = []
     for row in data["boq"]:
         role = role_of(row)
         row = dict(row)
-        if role == "pile" and profile.get("pile_length_m"):
-            m = float(profile["pile_length_m"])
+        if role == "pile" and profile.get("pile_length_m") and not data.get("piles"):
+            m = float(profile["pile_length_m"])  # report without pile types
             row["kgco2e"] *= m / pile
             row["qty"] *= m / pile
             rest = row["note"].split(";", 1)[-1].strip()
@@ -146,22 +190,8 @@ def apply_profile(data, profile, factors=None):
             row["note"] = f"{products[new]} from {name} (drawings leave it open)"
             changed.append(row["item"])
         boq.append(row)
-    total = sum(r["kgco2e"] for r in boq)
-    by_floor, categories = dict.fromkeys(data.get("by_floor", {}), 0.0), {}
-    for r in boq:
-        if "floor" in r:
-            by_floor[r["floor"]] = by_floor.get(r["floor"], 0.0) + r["kgco2e"]
-        categories[r["category"]] = categories.get(r["category"], 0.0) + r["kgco2e"]
-    assumed = sum(r["kgco2e"] for r in boq if r["status"] == "assumed")
-    out = data | {"boq": boq, "total_kg": total,
-                  "assumed_share": assumed / total if total else 0.0,
-                  "by_floor": by_floor,
-                  "categories": dict(sorted(categories.items(), key=lambda kv: -kv[1])),
-                  "swaps": rank_swaps(boq, total),
-                  "profile": {"name": name, "changed": changed}}
-    if profile.get("pile_length_m") and any(role_of(r) == "pile" for r in data["boq"]):
-        out["pile_length_m"] = float(profile["pile_length_m"])
-    if data.get("floor_area_m2"):
-        out["intensity"] = total / data["floor_area_m2"]
-    out["range"] = carbon_range(out, factors)
-    return out
+    extra = {"profile": {"name": name, "changed": changed}}
+    if profile.get("pile_length_m") and any(r["material"] == "steel_pipe" for r in data["boq"]):
+        if not data.get("piles") or any(t["from"].get("length_m") == "profile" for t in data["piles"]):
+            extra["pile_length_m"] = float(profile["pile_length_m"])
+    return retotal(data, boq, factors, **extra)

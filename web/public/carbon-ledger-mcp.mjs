@@ -49,6 +49,7 @@ async function uploadEstimate(path, args) {
   form.append("file", await openAsBlob(full, { type: "application/pdf" }), basename(full));
   form.append("detail", args.detail === "rows" ? "rows" : "summary");
   if (args.profile) form.append("profile", JSON.stringify(args.profile));
+  if (args.piles) form.append("piles", JSON.stringify(args.piles));
   const res = await fetch(`${SITE}/api/v1/estimate`, { method: "POST", headers: auth, body: form, signal: AbortSignal.timeout(TIMEOUT) });
   const body = await res.json().catch(() => ({ detail: `Carbon Ledger answered ${res.status}` }));
   if (!res.ok) return text(body.detail || `Carbon Ledger answered ${res.status}`, true);

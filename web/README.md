@@ -23,7 +23,8 @@ npm run dev        # http://localhost:3000
 For other apps and AI tools. Signed-in users make a key on `/developers`.
 
 - `POST /api/v1/estimate`: PDF upload (`file`) or JSON `{"pdf_url": "https://..."}`, answers the
-  A1-A3 estimate. `detail=summary|rows|full`.
+  A1-A3 estimate. `detail=summary|rows|full`. `piles={"all": {"length_m": 7.5}, "P2": {"helices": 2}}`
+  sets screw pile sizes per type (types are listed under `screw_piles` in every answer).
 - `GET /api/v1/me`: check a key. `GET /api/v1/openapi.json`: OpenAPI spec.
 - `POST /api/mcp`: MCP server (tools `estimate_embodied_carbon`, `explain_method`).
 - `public/carbon-ledger-mcp.mjs`: local MCP server for PDFs on your own computer (stdio, no packages).

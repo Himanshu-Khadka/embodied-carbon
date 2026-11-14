@@ -143,6 +143,22 @@ describe("POST /api/v1/estimate", () => {
     expect(rows.rows[0]).toMatchObject({ element: "Walls", status: "measured", pages: [3] });
   });
 
+  it("passes pile sizes to the engine and lists pile types", async () => {
+    setup();
+    const { key } = makeKey("ana");
+    const withPiles = { ...REPORT, piles: [{ id: "P1", label: "Pf 51-100 kN", count: 10, load_kN: 85, od_mm: 219.1, wall_mm: 8.18, length_m: 7.5, helices: 1, helix_mm: 356, helix_t_mm: 12.7, kg_each: 330.123, from: { od_mm: "drawings", wall_mm: "drawings", length_m: "entered" }, row: 1 }] };
+    const spy = vi.fn(async (..._a: unknown[]) => Response.json(withPiles));
+    vi.stubGlobal("fetch", spy);
+    const req = new Request("http://app/api/v1/estimate", {
+      method: "POST",
+      headers: bearer(key),
+      body: (() => { const f = new FormData(); f.append("file", new File(["%PDF-1.7"], "set.pdf")); f.append("piles", '{"all":{"length_m":7.5}}'); return f; })(),
+    });
+    const body = await (await estimateRoute(req)).json();
+    expect(decodeURIComponent(spy.mock.calls[0][0] as string)).toContain('piles={"all":{"length_m":7.5}}');
+    expect(body.screw_piles[0]).toMatchObject({ type: "P1", count: 10, pipe_mm: "219.1 x 8.18", length_m: 7.5, steel_kg_each: 330.12, kgco2e: 8000, assumed: ["helices", "helix"] });
+  });
+
   it("checks the file is a PDF before calling the engine", async () => {
     setup();
     const { key } = makeKey("ana");
