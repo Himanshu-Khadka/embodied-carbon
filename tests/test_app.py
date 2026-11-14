@@ -50,7 +50,7 @@ def test_report_is_cached(tmp_path, monkeypatch):
     second = report_module.report(pdf)
     assert not first["cached"] and second["cached"]
     assert second["total_kg"] == pytest.approx(first["total_kg"])
-    assert first["swaps"] and all(s["saved_kg"] > 0 for s in first["swaps"])
+    assert first["swaps"] and first["swaps"][0]["saved_kg"] > 0
     assert first["plans"][0]["image"].startswith("data:image/png;base64,")
 
 

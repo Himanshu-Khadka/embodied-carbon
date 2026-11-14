@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fmt } from "@/lib/format";
+import { fmt, signed } from "@/lib/format";
 import { tidy } from "@/lib/text";
 import type { ActiveSwaps, PlanWall, Report } from "@/lib/types";
 import { choices, floorName, groupLength, type Picks, type WallEdits, type WallGroup, wallGroups } from "@/lib/walls";
@@ -653,7 +653,7 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
                       </span>
                     )}
                   </label>
-                  <span className="num muted">−{fmt(s.saved_kg)}</span>
+                  <span className={`num ${s.saved_kg >= 0 ? "good" : "bad"}`}>{signed(-s.saved_kg)}</span>
                 </li>
               );
             })}

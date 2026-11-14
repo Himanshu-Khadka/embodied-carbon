@@ -20,6 +20,7 @@ from embodied_carbon.fonts import readable
 from embodied_carbon.piles import SIZES
 from embodied_carbon.ranges import carbon_range
 from embodied_carbon.scans import scan_info, vectorize
+from embodied_carbon.stages import life_cycle
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
@@ -289,6 +290,18 @@ def build_report(pdf_path, engine="hybrid"):
     }
     # low/high over the products the drawings leave open (ranges.py)
     data["range"] = carbon_range(data)
+    # A4-C4 beside the A1-A3 headline (stages.py); adds per-unit stages to rows
+    data["stages"] = life_cycle(boq, r["floor_area_m2"])
+    if data["stages"]["not_estimated_kg"] > 0:
+        gaps.append(
+            {
+                "step": "stages",
+                "lost": "stages after A1-A3 for "
+                + ", ".join(data["stages"]["not_estimated"]),
+                "reason": "no mass or service life on file for these rows",
+                "action": "A1-A3 counted, A4-C4 left out for them",
+            }
+        )
     return data
 
 

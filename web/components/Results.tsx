@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { boqCsv, summarize, withFloorArea, withPileLength } from "@/lib/carbon";
+import { boqCsv, lifeCycle, summarize, swapCost, swapsCost, withFloorArea, withPileLength } from "@/lib/carbon";
 import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
 import { FAMILIES, familyColor, familyOf } from "@/lib/families";
 import { floorOf, floorStops, WHOLE } from "@/lib/floors";
 import { type Focus, matches, sameFocus } from "@/lib/focus";
-import { fmt } from "@/lib/format";
+import { fmt, money, signed } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, PileSizes, Report } from "@/lib/types";
 import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
@@ -21,6 +21,7 @@ import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
 import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
+import { StagesTable } from "./StagesTable";
 
 import { JURISDICTIONS } from "@/lib/prefs";
 
@@ -38,6 +39,8 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
     area: "",
     pile: R.pile_length_m || 6,
   });
+  // life cycle stages counted in the whole-life total; A1-A3 always
+  const [stagesOn, setStagesOn] = useState<Set<string>>(() => new Set(["A1-A3", "A4", "A5", "B4", "C1-C4"]));
   const [hover, setHover] = useState<Focus | null>(null);
   const [pin, setPin] = useState<Focus | null>(null);
   const [floorTab, setFloorTab] = useState(0);
@@ -84,6 +87,18 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
   const s = useMemo(() => summarize(R, qty, active, false, ratios), [R, qty, active, ratios]);
   const area = +facts.area || R.floor_area_m2;
   const pct = (v: number) => (100 * v) / (s.total || 1);
+  const stages = lifeCycle(R, qty, s.total, area); // A1-A3 plus A4-C4, null on old results
+  const onStages = stages ? stages.filter((x) => stagesOn.has(x.id)) : [];
+  const wholeLife = stages ? onStages.reduce((a, x) => a + x.kg, 0) : null;
+  const allStages = stages != null && onStages.length === stages.length;
+  const toggleStage = (id: string) => {
+    const next = new Set(stagesOn);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setStagesOn(next);
+  };
+  const cost = swapsCost(R, qty, active); // price change of the ticked swaps
+  const anySwap = R.swaps.some((sw) => active[sw.group] === sw.id);
   const name = R.name
     .replace(/_Drawings.*$/, "")
     .replace(/_R\d+$/, "")
@@ -172,7 +187,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
   };
   const downloadCsv = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios) + pileCsv(R, pileEdits)], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios, stagesOn) + pileCsv(R, pileEdits)], { type: "text/csv" }));
     a.download = `${R.name}_materials.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
@@ -245,10 +260,11 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           <span className="muted">From drawings </span>
           <b className="num">{fmt(100 - pct(s.byStatus.assumed))}%</b>
         </span>
-        {s.saved > 0 && (
-          <span className="good">
+        {anySwap && (
+          <span className={s.saved >= 0 ? "good" : "bad"}>
             <span>Swaps </span>
-            <b className={flash} key={`s${Math.round(s.saved)}`}>−{fmt(s.saved)}</b>
+            <b className={flash} key={`s${Math.round(s.saved)}`}>{signed(-s.saved)}</b>
+            {cost.cad !== 0 && <span className="muted"> · {money(cost.cad)}</span>}
           </span>
         )}
         {edits > 0 && (
@@ -321,9 +337,20 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
             </dd>
           </div>
           <div>
-            <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing.">Life cycle stages</dt>
+            <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing. The headline numbers are A1–A3.">Life cycle stages</dt>
             <dd>{R.module}</dd>
           </div>
+          {wholeLife != null && (
+            <div>
+              <dt className="tip" data-tip="A1–A3 plus the later stages ticked in the life cycle table: transport to site, construction, replacements and end of life, at published default rates. Module D not counted.">
+                {allStages ? "Whole life" : "Ticked stages"}
+              </dt>
+              <dd>
+                <b className={flash} key={`w${Math.round(wholeLife)}`}>{fmt(wholeLife)}</b> kgCO₂e
+                <span className="muted"> · {allStages ? "A1–C4" : `${onStages.length} of ${stages!.length} stages`}</span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="tip" data-tip="Share of the carbon from quantities measured or read on the drawings; the rest is assumed.">Read from drawings</dt>
             <dd>
@@ -331,11 +358,18 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
               <span className="muted"> · {fmt(pct(s.byStatus.assumed))}% assumed</span>
             </dd>
           </div>
-          {s.saved > 0 && (
+          {anySwap && (
             <div>
-              <dt className="tip" data-tip="Carbon saved by the lower-carbon swaps you ticked.">Saved by swaps</dt>
-              <dd className="good">
-                <b className="num">−{fmt(s.saved)}</b> kgCO₂e
+              <dt className="tip" data-tip="Carbon and material price change of the swaps you ticked. Prices are retail, material only, no labour.">
+                Swaps ticked
+              </dt>
+              <dd>
+                <b className={`num ${s.saved >= 0 ? "good" : "bad"}`}>{signed(-s.saved)}</b> kgCO₂e
+                <span className="muted">
+                  {" · "}
+                  {cost.cad !== 0 ? `${money(cost.cad)} material` : "no price change"}
+                  {cost.unpriced > 0 && `, ${cost.unpriced} not priced`}
+                </span>
               </dd>
             </div>
           )}
@@ -453,18 +487,23 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
         </p>
       </section>
 
+      {stages && R.stages && <StagesTable stages={R.stages} lines={stages} area={area} on={stagesOn} onToggle={toggleStage} />}
+
       {R.swaps.length > 0 && (
         <section>
-          <h2>Lower-carbon swaps</h2>
-          <table className="plain">
+          <h2>Material swaps</h2>
+          <table className="plain swaps">
             <thead>
               <tr>
                 <th style={{ width: 32 }} />
                 <th>Swap</th>
                 <th>Per unit (kgCO₂e)</th>
-                <th>EPD</th>
-                <th className="r">Saves (kgCO₂e)</th>
-                <th className="r">Of total</th>
+                <th className="r">Carbon (kgCO₂e)</th>
+                <th className="r">
+                  <span className="tip tip-below" data-tip="Retail material price change at today's quantities, checked 2026-11-14. No labour, trim or accessories. Hover a figure for the products and stores.">
+                    Material cost
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -483,16 +522,34 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
                       }
                     />
                   </td>
-                  <td title={sw.note}>{sw.label}</td>
+                  <td>
+                    <span className="tip" data-tip={[sw.note, `EPD: ${sw.factor}`].filter(Boolean).join(" · ")}>
+                      {sw.label}
+                    </span>
+                  </td>
                   <td className="num nowrap small">
                     {(() => {
                       const u = swapPerUnit(R.boq, sw);
                       return u ? `${fmt(u.before, 1)} → ${fmt(u.after, 1)} per ${u.unit}` : "–";
                     })()}
                   </td>
-                  <td className="muted small">{sw.factor}</td>
-                  <td className="r num">{fmt(sw.saved_kg)}</td>
-                  <td className="r num">{fmt(100 * sw.saved_pct, 1)}%</td>
+                  <td className={`r num nowrap ${sw.saved_kg >= 0 ? "good" : "bad"}`}>
+                    <span className="tip tip-below" data-tip={`${signed(-100 * sw.saved_pct, 1)}% of the total`}>
+                      {signed(-sw.saved_kg)}
+                    </span>{" "}
+                    <span className="small">{sw.saved_kg >= 0 ? "lower" : "higher"}</span>
+                  </td>
+                  <td className="r num nowrap">
+                    {(() => {
+                      const c = swapCost(R, sw, qty);
+                      if (c == null || !sw.cost) return <span className="muted small">no price on file</span>;
+                      return (
+                        <span className="tip tip-below" data-tip={`${sw.cost.basis}. ${sw.cost.sources.join(" · ")}`}>
+                          {money(c)} <span className="small muted">{c < 0 ? "cheaper" : c > 0 ? "dearer" : ""}</span>
+                        </span>
+                      );
+                    })()}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -568,6 +625,27 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
             ))}
           </ul>
         </details>
+        {R.stages && (
+          <details>
+            <summary>Life cycle rates ({R.stages.rates.length})</summary>
+            <table className="plain compact">
+              <tbody>
+                {R.stages.rates.map((x, i) => (
+                  <tr key={i}>
+                    <td className="code">{x.stage.replace(" ", ", ")}</td>
+                    <td>
+                      {x.what}: <span className="num">{x.value}</span> {x.unit}
+                    </td>
+                    <td className="muted">
+                      {x.source}
+                      {x.note && `. ${x.note}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        )}
         <details>
           <summary>Not counted ({R.not_counted.length})</summary>
           <ul>
@@ -621,6 +699,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       report={R}
       name={name}
       total={s.total}
+      stages={stages ? onStages : null}
       area={area}
       areaEdited={!!facts.area}
       jurisdiction={facts.jurisdiction}
@@ -633,7 +712,8 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       }))}
       floors={stops}
       byStatus={s.byStatus}
-      swaps={R.swaps.filter((sw) => active[sw.group] === sw.id).map((sw) => ({ label: sw.label, factor: sw.factor, saved: sw.saved_kg }))}
+      swaps={R.swaps.filter((sw) => active[sw.group] === sw.id).map((sw) => ({ label: sw.label, factor: sw.factor, saved: sw.saved_kg, cad: swapCost(R, sw, qty) }))}
+      swapCad={cost.cad}
       saved={s.saved}
       edits={edits + picked}
       top={[...all]

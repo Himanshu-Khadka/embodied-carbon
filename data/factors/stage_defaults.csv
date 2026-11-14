@@ -1,0 +1,11 @@
+key,value,unit,stage,source,note
+study_period,60,years,B4,"RICS Whole life carbon assessment for the built environment, 2nd ed. (2023), s. 4.2: reference study period for domestic projects",replacements counted as ceil(60 / service life) - 1
+truck,0.1284,kgCO2e per tonne-km,A4 C2,"US EPA GHG Emission Factors Hub 2025, medium- and heavy-duty truck: 0.18748 kgCO2e per short ton-mile",converted: 1 ton-mile = 1.45997 tonne-km
+ready_mix,20,km by road,A4,"RICS WLCA 2nd ed. Table 17 (UK defaults): locally manufactured ready-mixed concrete",UK distance; Canadian deliveries can be longer
+local,50,km by road,A4,"RICS WLCA 2nd ed. Table 17 (UK defaults): locally manufactured general (aggregate, earth)",UK distance; Canadian deliveries can be longer
+regional,80,km by road,A4,"RICS WLCA 2nd ed. Table 17 (UK defaults): regionally manufactured (plasterboard, insulation, glass)",UK distance; Canadian deliveries can be longer
+national,120,km by road,A4,"RICS WLCA 2nd ed. Table 17 (UK defaults): nationally manufactured (structural timber, steelwork, reinforcement)",UK distance; Canadian deliveries can be longer
+site_work,40,kgCO2e per m2 floor,A5,"RICS WLCA 2nd ed. default for A5.2 site activities when no site data (as implemented by Madaster)","fuel, power and plant on site; UK case studies, likely high for a small wood-frame house"
+demolition,3.4,kgCO2e per m2 floor,C1,"RICS WLCA 1st ed. (2017) s. 3.5.4.1: monitored demolition case studies, central London",
+eol_haul,50,km by road,C2,"RICS WLCA 1st ed. Table 11: reuse/recycling elsewhere, assumed transport locally",also used for landfill
+landfill,0.013,kgCO2e per kg landfilled,C4,"RICS WLCA 1st ed. s. 3.5.4.4: inorganic waste to landfill",also used for wood: landfill methane from wood carbon is biogenic and left out like biogenic carbon in A1-A3
