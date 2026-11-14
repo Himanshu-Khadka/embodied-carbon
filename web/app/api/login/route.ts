@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { z } from "zod";
 import { authEnabled, COOKIE, cookieOptions, login, makeSession, readSession } from "@/lib/auth";
+import { log } from "@/lib/log";
+
+const Body = z.object({ name: z.string().trim().min(1).max(200), password: z.string().min(1).max(1000) });
 
 export const dynamic = "force-dynamic";
 
@@ -14,20 +18,15 @@ export async function GET() {
 
 export async function POST(req: Request) {
   if (!authEnabled()) return NextResponse.json({ user: null });
-  let name = "";
-  let password = "";
-  try {
-    const body = await req.json();
-    name = String(body.name ?? "");
-    password = String(body.password ?? "");
-  } catch {
-    return NextResponse.json({ detail: "send a name and password" }, { status: 400 });
-  }
-  const user = login(name, password);
+  const body = Body.safeParse(await req.json().catch(() => null));
+  if (!body.success) return NextResponse.json({ detail: "send a name and password" }, { status: 400 });
+  const user = login(body.data.name, body.data.password);
   if (!user) {
+    log.warn("login failed", { ip: req.headers.get("x-forwarded-for")?.split(",")[0] });
     await new Promise((r) => setTimeout(r, 600)); // slow down guessing
     return NextResponse.json({ detail: "Wrong name or password." }, { status: 401 });
   }
+  log.info("login", { user });
   const res = NextResponse.json({ user });
   res.cookies.set(COOKIE, makeSession(user), cookieOptions);
   return res;

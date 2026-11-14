@@ -8,7 +8,7 @@ const params = (name: string) => ({ params: Promise.resolve({ name }) });
 function upload(name: string, bytes: string, query = "") {
   const body = new FormData();
   body.append("file", new File([bytes], name));
-  return new Request(`http://app/api/analyze${query}`, { method: "POST", body });
+  return new Request(`http://app/api/analyze${query}`, { method: "POST", body, headers: { origin: "http://app", host: "app" } });
 }
 
 function engineReturns(status: number, json: unknown) {
@@ -58,6 +58,13 @@ describe("api", () => {
     const res = await samples();
     expect(res.status).toBe(502);
     expect((await res.json()).detail).toContain("not reachable");
+  });
+
+  it("refuses uploads posted from another site", async () => {
+    const body = new FormData();
+    body.append("file", new File(["%PDF-1.7"], "x.pdf"));
+    const req = new Request("http://app/api/analyze", { method: "POST", body, headers: { origin: "https://evil.test", host: "app" } });
+    expect((await analyze(req)).status).toBe(403);
   });
 
   it("only takes PDFs", async () => {

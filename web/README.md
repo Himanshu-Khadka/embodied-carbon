@@ -41,16 +41,50 @@ Keys are signed, not stored (no database yet). Env vars on the host:
 ## Test
 
 ```sh
-npm test           # maths + API routes, no engine needed
+npm run lint
 npm run typecheck
+npm test           # maths, API routes, security rules, engine TLS; no engine needed
 ```
+
+## Security
+
+- **Headers** (`lib/security.ts`, `next.config.ts`): every page gets a Content Security Policy with a fresh
+  script nonce, so only our own scripts run; framing is blocked; HSTS in production.
+- **CSRF** (`proxy.ts`): a form post or fetch that changes something must come from a page on this site
+  (checked with the `Origin` header). API-key routes skip this because they don't use cookies.
+- **Logs** (`lib/log.ts`): one JSON line per event. Fields named like passwords, tokens or keys are
+  replaced with `[redacted]`. `LOG_LEVEL=debug|info|warn|error`.
+- **Engine link**: HTTPS with the engine's own certificate pinned (below).
+
+### Encrypt the engine link
+
+The engine runs on a VPS that has no domain of its own, so it uses a self-signed certificate and the web
+app trusts exactly that certificate (pinning). Once, on the VPS:
+
+```sh
+mkdir -p /root/ec-tls && cd /root/ec-tls
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
+  -keyout engine.key -out engine.crt -subj "/CN=carbon-engine" \
+  -addext "subjectAltName=IP:<vps ip>"
+chmod 600 engine.key
+base64 -w0 engine.crt; echo     # copy this line for ENGINE_CA
+```
+
+Then:
+
+1. Engine (VPS Docker project env): `ENGINE_TLS_CERT=/app/tls/engine.crt`, `ENGINE_TLS_KEY=/app/tls/engine.key`, redeploy.
+2. Website env: `ENGINE_URL=https://<vps ip>:8710`, `ENGINE_CA=<the base64 line>`, redeploy.
+3. `/api/health` on the website should answer `"ok": true`. The certificate is public; the key never leaves the VPS.
+
+Renew before the 825 days run out by repeating the steps.
 
 ## Host
 
 Live setup (Hostinger):
 
 - Front end: Node.js website on the Business plan, built from this `web/`
-  folder. Env vars: `ENGINE_URL=http://<vps ip>:8710`, `ENGINE_TOKEN=<secret>`.
+  folder. Env vars: `ENGINE_URL=https://<vps ip>:8710`, `ENGINE_TOKEN=<secret>`, `ENGINE_CA=<cert>`,
+  optional `APP_URL=https://<public site>` (extra allowed origin for the CSRF check).
 - Engine: Docker on the VPS from `deploy/engine.compose.yml`, image
   `ghcr.io/himanshu-khadka/embodied-carbon-engine` built by
   `.github/workflows/engine-image.yml` on every push. Same `ENGINE_TOKEN`.

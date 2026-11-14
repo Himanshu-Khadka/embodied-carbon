@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { authEnabled, COOKIE, readSession } from "@/lib/auth";
 import { engine, fail } from "@/lib/engine";
+import { crossSite } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -8,6 +9,7 @@ export const maxDuration = 300;
 const MAX_BYTES = 150 * 1024 * 1024; // full drawing sets run 20-80 MB
 
 export async function POST(req: Request) {
+  if (crossSite(req)) return fail(403, "cross-site request refused");
   if (authEnabled() && !readSession((await cookies()).get(COOKIE)?.value)) return fail(401, "sign in first");
   let form: FormData;
   try {

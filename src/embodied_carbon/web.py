@@ -8,8 +8,11 @@ then start the front end (see web/README.md).
 
 import hmac
 import json
+import logging
 import os
 import tempfile
+import time
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
@@ -28,12 +31,29 @@ TOKEN = os.environ.get("ENGINE_TOKEN", "")
 app = FastAPI(title="Embodied carbon takeoff engine", docs_url=None, redoc_url=None)
 
 
+log = logging.getLogger("engine")
+
+
 @app.middleware("http")
 async def check_token(request: Request, call_next):
+    """Refuse calls without the token, and log every call as one JSON line."""
+    start = time.monotonic()
+    rid = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:12]
     given = request.headers.get("x-engine-token", "")
     if TOKEN and not hmac.compare_digest(given.encode(), TOKEN.encode()):
-        return JSONResponse({"detail": "wrong engine token"}, status_code=401)
-    return await call_next(request)
+        response = JSONResponse({"detail": "wrong engine token"}, status_code=401)
+    else:
+        response = await call_next(request)
+    response.headers["x-request-id"] = rid
+    fields = {
+        "rid": rid,
+        "method": request.method,
+        "path": request.url.path,  # no query: it can carry builder profiles
+        "status": response.status_code,
+        "ms": round((time.monotonic() - start) * 1000),
+    }
+    log.info("request", extra={"fields": fields})
+    return response
 
 
 def sample_sets():
