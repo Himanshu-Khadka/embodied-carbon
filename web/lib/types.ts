@@ -79,6 +79,10 @@ export interface Plan {
   walls?: PlanWall[]; // engine version 18 on
   interior_by_type_m?: Record<string, number>;
   page?: number; // 1-based PDF page
+  origin_pt?: [number, number]; // image's top-left on the page, pt (engine version 20 on)
+  zoom?: number; // image px per page pt
+  // windows and doors found in the outside walls, in image px (engine version 20 on)
+  openings?: { kind: "window" | "door" | "garage"; line: [number, number, number, number]; height_m: number; sill_m: number; height_read?: boolean }[];
   storey?: string; // floor name the BoQ rows use ("Main", "Second")
   width: number;
   height: number;
@@ -123,6 +127,8 @@ export interface Report {
   scanned_pages?: number[]; // pages that were pictures, read by OCR + line tracing
   api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
   by_floor?: Record<string, number>;
+  // main roof slope for the 3D model (engine version 18 on, may be missing)
+  roof?: { rise_per_12: number; slope?: string | null; overhang_m?: number | null; plan_area_m2?: number | null } | null;
 }
 
 // Things the drawings don't give; the user enters them.

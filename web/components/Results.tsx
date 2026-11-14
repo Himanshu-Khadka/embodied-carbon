@@ -611,6 +611,9 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           if (!isNaN(n) && n >= 0) setQty(qty.map((q, j) => (j === i ? n : q)));
         }}
         onClose={() => setPanel(false)}
+        element={focus?.element}
+        floor={floorKey === WHOLE ? undefined : floorKey}
+        onElement={(id) => setPin(id ? { element: id } : null)}
       />
     )}
     </div>

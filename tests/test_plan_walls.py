@@ -18,3 +18,13 @@ def test_plan_walls_lengths():
     assert round(sum(w["length_m"] for w in ext), 3) == 30.0
     assert [round(w["length_m"], 3) for w in inner] == [3.0]
     assert inner[0]["type"] == "P1" and inner[0]["thickness_mm"] == 121
+
+
+def test_roof_shape_for_the_3d_model():
+    from embodied_carbon.report import roof_shape
+
+    assert roof_shape(None) is None
+    shape = roof_shape(
+        {"rise_per_12": 4.0, "slope": "4:12 gable", "overhang_m": 0.3, "plan_area_m2": 62.6, "faces": []}
+    )
+    assert shape == {"rise_per_12": 4.0, "slope": "4:12 gable", "overhang_m": 0.3, "plan_area_m2": 62.6}

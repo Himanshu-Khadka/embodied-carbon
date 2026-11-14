@@ -1400,6 +1400,7 @@ def envelope_takeoff(pdf_path, engine="rules"):
         "areas": {tag: area for tag, area, _, _ in parts},
         "partitions": partitions,
         "walls": walls,
+        "roof": roof,
         "pieces": {"wall": wall_pieces, "roof": roof_pieces},
         "notes": notes,
         "gaps": gaps,

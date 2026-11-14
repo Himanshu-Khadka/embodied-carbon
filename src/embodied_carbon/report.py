@@ -24,7 +24,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 20  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 21  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -88,7 +88,7 @@ def plan_walls(outline_pt, perimeter_m, wall_type, pieces_pt, mm_per_pt):
     return walls
 
 
-def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
+def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=()):
     """PNG of the plan around the building, plus the outline, interior
     wall faces and each measured wall in that image's pixels."""
     page = doc[page_index]
@@ -123,6 +123,10 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
         + base64.b64encode(pix.tobytes("png")).decode(),
         "width": pix.width,
         "height": pix.height,
+        # where the image sits on the page: page pt = px / zoom + origin. The 3D
+        # model uses it to stack floors as the sheets place them.
+        "origin_pt": [round(shown.x0, 2), round(shown.y0, 2)],
+        "zoom": zoom,
         "outline": [px(x, y) for x, y in outline_pt],
         "faces": faces,
         "walls": [
@@ -130,6 +134,23 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
             | {"id": f"{page_index}-{i}", "line": px(*w["pt"][0]) + px(*w["pt"][1])}
             for i, w in enumerate(walls)
         ],
+        # windows and doors found in the outside walls (3D model)
+        "openings": [
+            {k: v for k, v in o.items() if k != "pt"} | {"line": px(*o["pt"][0]) + px(*o["pt"][1])}
+            for o in openings
+        ],
+    }
+
+
+def roof_shape(roof):
+    """What the 3D model needs of the roof: main slope and overhang."""
+    if not roof:
+        return None
+    return {
+        "rise_per_12": roof.get("rise_per_12", 0.0),
+        "slope": roof.get("slope"),
+        "overhang_m": roof.get("overhang_m"),
+        "plan_area_m2": roof.get("plan_area_m2"),
     }
 
 
@@ -171,7 +192,7 @@ def build_report(pdf_path, engine="hybrid"):
             p.get("mm_per_pt", 0.0),
         )
         view = plan_view(
-            doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}), walls
+            doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}), walls, s.get("openings_pt", [])
         )
         plans.append(
             view
@@ -264,6 +285,7 @@ def build_report(pdf_path, engine="hybrid"):
         "not_counted": not_counted,
         "areas_m2": r["areas"],
         "plans": plans,
+        "roof": roof_shape(r.get("roof")),
     }
     # low/high over the products the drawings leave open (ranges.py)
     data["range"] = carbon_range(data)
