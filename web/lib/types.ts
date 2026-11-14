@@ -120,6 +120,7 @@ export interface Report {
   engine?: Engine;
   floors?: string[]; // storey order for the floor slider
   ai_reason?: string; // why AI was or wasn't asked, one line
+  scanned_pages?: number[]; // pages that were pictures, read by OCR + line tracing
   api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
   by_floor?: Record<string, number>;
 }

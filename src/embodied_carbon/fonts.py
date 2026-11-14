@@ -13,6 +13,9 @@ from pathlib import Path
 import pymupdf
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache/fonts"
+# get_text("dict") without the page's pictures: the takeoff reads only the
+# text, and copying a full-sheet scan out on every read took seconds a page
+TEXT_ONLY = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
 TO_UNICODE = b"""/CIDInit /ProcSet findresource begin
 12 dict begin
 begincmap
@@ -44,7 +47,7 @@ def shifted_fonts(doc):
         if not fonts:
             continue
         names = {f[3].split("+")[-1]: x for x, f in fonts.items()}
-        for block in page.get_text("dict")["blocks"]:
+        for block in page.get_text("dict", flags=TEXT_ONLY)["blocks"]:
             for line in block.get("lines", []):
                 for span in line["spans"]:
                     xref = names.get(span["font"])

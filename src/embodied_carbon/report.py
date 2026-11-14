@@ -18,12 +18,13 @@ from embodied_carbon.envelope import envelope_takeoff
 from embodied_carbon.floors import split_by_floor, storey_name
 from embodied_carbon.fonts import readable
 from embodied_carbon.piles import SIZES
-from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.ranges import carbon_range
+from embodied_carbon.scans import scan_info, vectorize
+from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 19  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 20  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -134,6 +135,11 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
 
 def build_report(pdf_path, engine="hybrid"):
     name = Path(pdf_path).stem
+    try:
+        pdf_path = vectorize(pdf_path)  # scanned sheets rebuilt as vector sheets
+        scan_error = None
+    except Exception as e:  # a broken scan reader must not stop the takeoff
+        scan_error = str(e) or type(e).__name__
     pdf_path = readable(pdf_path)  # fixes sets whose text reads as gibberish
     r = envelope_takeoff(pdf_path, engine)
     total = r["total_kg"]
@@ -191,8 +197,40 @@ def build_report(pdf_path, engine="hybrid"):
         if not line["material"]
     ]
     assumed = sum(row["kgco2e"] for row in r["boq"] if row["status"] == "assumed")
+    scan = scan_info(pdf_path)
+    scanned = [i + 1 for i in scan["pages"]]
+    notes, gaps = list(r["notes"]), list(r["gaps"])
+    if scanned:
+        notes.insert(
+            0,
+            f"{len(scanned)} of {len(r['sheets'])} sheets are scans (pictures, no "
+            "vector lines): text read by OCR and lines traced off the picture, "
+            "so check the plan outlines and the quantities read from them",
+        )
+    if scan_error:
+        gaps.append(
+            {
+                "step": "scan",
+                "lost": "scanned sheets (pictures) not read",
+                "reason": f"the scan reader failed: {scan_error}",
+                "action": "enter the floor area under project facts for a rough estimate",
+            }
+        )
+    if scan["partial"]:
+        pages = ", ".join(str(i + 1) for i in scan["partial"])
+        gaps.append(
+            {
+                "step": "scan",
+                "lost": f"notes and dimensions on page{'s' if len(scan['partial']) > 1 else ''} {pages}",
+                "reason": "scanned set too big to read every sheet in the time allowed; "
+                "plans, sections and notes were read first, these sheets only for their title and lines",
+                "action": "upload the vector PDF from the CAD program if there is one",
+            }
+        )
     data = {
         "version": VERSION,
+        # 1-based pages that were pictures and were read off the scan
+        "scanned_pages": scanned,
         "name": name,
         # "hybrid" only when Claude actually filled something in
         "engine": "hybrid" if r["api"] else "rules",
@@ -205,7 +243,7 @@ def build_report(pdf_path, engine="hybrid"):
         "floor_area_m2": r["floor_area_m2"],
         "intensity": total / r["floor_area_m2"] if r["floor_area_m2"] else None,
         "assumed_share": assumed / total if total else 0.0,
-        "gaps": r["gaps"],
+        "gaps": gaps,
         "pile_length_m": (r.get("pile") or {}).get("length_m", PILE_LENGTH_M),
         # page the pile length was read from; None = not on the drawings
         "pile_length_page": (r.get("pile") or {}).get("length_page"),
@@ -222,7 +260,7 @@ def build_report(pdf_path, engine="hybrid"):
         "categories": dict(sorted(categories.items(), key=lambda kv: -kv[1])),
         "boq": boq,
         "swaps": rank_swaps(boq, total),  # indices into the split boq sent
-        "notes": r["notes"],
+        "notes": notes,
         "not_counted": not_counted,
         "areas_m2": r["areas"],
         "plans": plans,

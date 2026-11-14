@@ -870,11 +870,11 @@ def boq_rows(lines, factors, concrete, steel, refs):
         t = line.get("type")
         if t:
             item = f"pile shafts + helices, {t['id']} ({t['label']}, {t['count']} piles)"
-            status, note = piles.status_of(t), piles.describe(t)
+            pile_status, note = piles.status_of(t), piles.describe(t)
         else:
             item = "pile cap plates + studs"
-            status, note = pile_row("steel_plate", None)
-        row = steel_row(steel, refs, "Screw piles", item, line["material"], line["kg"], status, note)
+            pile_status, note = pile_row("steel_plate", None)
+        row = steel_row(steel, refs, "Screw piles", item, line["material"], line["kg"], pile_status, note)
         if t:
             row["pile_type"] = t["id"]
         rows.append(row)

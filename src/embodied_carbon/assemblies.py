@@ -9,6 +9,7 @@ import sys
 
 import pymupdf
 
+from embodied_carbon.fonts import TEXT_ONLY
 from embodied_carbon.intake import index_sheets
 
 TAG = re.compile(r"^[NWPRF]\d+[a-z]?$")
@@ -31,7 +32,7 @@ def page_spans(page):
     spans = []
     seen = set()
     turn = page.rotation_matrix  # boxes as seen on the sheet, for rotated sheets
-    for block in page.get_text("dict")["blocks"]:
+    for block in page.get_text("dict", flags=TEXT_ONLY)["blocks"]:
         for line in block.get("lines", []):
             for span in line["spans"]:
                 text = span["text"].strip()
