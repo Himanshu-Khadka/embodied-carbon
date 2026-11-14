@@ -458,3 +458,20 @@ button.tip { cursor: pointer; text-decoration: none; }
 .api-table td { padding: 9px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .api-table td.code { white-space: nowrap; width: 1%; }
 a.wordmark { color: inherit; text-decoration: none; }
+
+/* 3D model in the drawings panel */
+.dp-head { gap: 16px; }
+.dp-head h2 { margin-right: auto; }
+.seg { display: inline-flex; border: 1px solid var(--rule); }
+.seg button { border: 0; border-left: 1px solid var(--rule); background: var(--paper); padding: 3px 10px; cursor: pointer; color: var(--ink-3); font: inherit; }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); }
+.seg button:hover:not([aria-pressed="true"]) { background: var(--hover); }
+.m3d-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 8px; }
+.m3d-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 62vh; border: 1px solid var(--rule); background: var(--plan-paper); cursor: grab; touch-action: none; user-select: none; }
+.m3d-stage:active { cursor: grabbing; }
+.m3d-stage canvas { display: block; width: 100% !important; height: 100% !important; }
+.m3d-dl { position: absolute; z-index: 1; top: 8px; right: 8px; font-size: 12px; padding: 3px 8px; }
+.m3d-ramp { gap: 10px; }
+.m3d-notes { margin: 8px 0 0; padding-left: 16px; }
+.m3d-notes li { margin: 2px 0; }

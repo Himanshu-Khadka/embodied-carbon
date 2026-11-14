@@ -7,6 +7,7 @@ import type { ActiveSwaps, PlanWall, Report } from "@/lib/types";
 import { choices, floorName, groupLength, type Picks, type WallEdits, type WallGroup, wallGroups } from "@/lib/walls";
 import { kgPer, shownUnit, swapPerUnit, toShown } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
+import { Model3D } from "./Model3D";
 import { QtyInput } from "./QtyInput";
 
 /** What the panel has picked: a wall group, and maybe one wall in it. */
@@ -48,6 +49,7 @@ export function DrawingPanel(p: Props) {
   const cmhc = /^(AB|BC|SK|MB|ON|QC|NB|NS|PE|NL|YT|NT|NU)_/.test(R.name);
   const design = R.name.replace(/_Drawings.*$/, "").replace(/_/g, " ");
 
+  const [view, setView] = useState<"plan" | "3d">("plan");
   if (!plan) return null;
   const hasWalls = (plan.walls ?? []).length > 0;
 
@@ -55,6 +57,14 @@ export function DrawingPanel(p: Props) {
     <aside className="drawings no-print" aria-label="Drawings">
       <div className="dp-head">
         <h2>Drawings</h2>
+        <span className="seg small" role="group" aria-label="View">
+          <button aria-pressed={view === "plan"} onClick={() => setView("plan")}>
+            Plan
+          </button>
+          <button aria-pressed={view === "3d"} onClick={() => setView("3d")}>
+            3D
+          </button>
+        </span>
         <button className="link" onClick={p.onClose}>
           Hide
         </button>
@@ -69,24 +79,40 @@ export function DrawingPanel(p: Props) {
           ))}
         </div>
       )}
-      <Viewer
-        key={p.plan}
-        report={R}
-        planIx={p.plan}
-        groups={groups}
-        pick={p.pick}
-        lit={p.lit}
-        edits={p.edits}
-        onPick={p.onPick}
-        qty={p.qty}
-        kg={p.kg}
-      />
-      <p className="source">
-        {sheetOf(plan.page) ? `${sheetOf(plan.page)!.sheet_no} ${sheetOf(plan.page)!.title}` : plan.title}
-        {plan.page ? `, PDF page ${plan.page}. ` : ". "}
-        {cmhc ? `Source: Canada Mortgage and Housing Corporation (CMHC), Housing Design Catalogue: ${design}.` : ""}
-      </p>
-
+      {view === "3d" ? (
+        <Model3D
+          report={R}
+          plan={p.plan}
+          pick={p.pick}
+          lit={p.lit}
+          edits={p.edits}
+          kg={p.kg}
+          onPick={(k, pick) => {
+            if (k !== p.plan) p.onPlan(k);
+            p.onPick(pick);
+          }}
+        />
+      ) : (
+        <>
+        <Viewer
+          key={p.plan}
+          report={R}
+          planIx={p.plan}
+          groups={groups}
+          pick={p.pick}
+          lit={p.lit}
+          edits={p.edits}
+          onPick={p.onPick}
+          qty={p.qty}
+          kg={p.kg}
+        />
+        <p className="source">
+          {sheetOf(plan.page) ? `${sheetOf(plan.page)!.sheet_no} ${sheetOf(plan.page)!.title}` : plan.title}
+          {plan.page ? `, PDF page ${plan.page}. ` : ". "}
+          {cmhc ? `Source: Canada Mortgage and Housing Corporation (CMHC), Housing Design Catalogue: ${design}.` : ""}
+        </p>
+        </>
+      )}
       {hasWalls ? (
         <table className="plain compact dp-groups">
           <thead>

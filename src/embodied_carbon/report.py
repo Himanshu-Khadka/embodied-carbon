@@ -131,6 +131,18 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
     }
 
 
+def roof_shape(roof):
+    """What the 3D model needs of the roof: main slope and overhang."""
+    if not roof:
+        return None
+    return {
+        "rise_per_12": roof.get("rise_per_12", 0.0),
+        "slope": roof.get("slope"),
+        "overhang_m": roof.get("overhang_m"),
+        "plan_area_m2": roof.get("plan_area_m2"),
+    }
+
+
 def build_report(pdf_path, engine="hybrid"):
     name = Path(pdf_path).stem
     pdf_path = readable(pdf_path)  # fixes sets whose text reads as gibberish
@@ -223,6 +235,7 @@ def build_report(pdf_path, engine="hybrid"):
         "not_counted": not_counted,
         "areas_m2": r["areas"],
         "plans": plans,
+        "roof": roof_shape(r.get("roof")),
     }
     # low/high over the products the drawings leave open (ranges.py)
     data["range"] = carbon_range(data)

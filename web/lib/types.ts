@@ -99,6 +99,8 @@ export interface Report {
   ai_reason?: string; // why AI was or wasn't asked, one line
   api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
   by_floor?: Record<string, number>;
+  // main roof slope for the 3D model (engine version 18 on, may be missing)
+  roof?: { rise_per_12: number; slope?: string | null; overhang_m?: number | null; plan_area_m2?: number | null } | null;
 }
 
 // Things the drawings don't give; the user enters them.
