@@ -1,0 +1,29 @@
+material,unit,kg_per_unit,mass_basis,transport,waste_pct,waste_basis,life_years,life_basis,recycle_pct,burn_pct,landfill_pct,eol_basis,fossil_co2_per_kg_burnt
+concrete,m3,2400,typical normal-weight concrete (not in the EPD),ready_mix,5,RICS 2nd ed.: concrete in situ,60,RICS 2nd ed.: substructure and frame,97.5,0,2.5,RICS 2nd ed.: cast in situ concrete,
+rebar,kg,1,mass is the quantity,national,5,RICS 2nd ed.: steel reinforcement,60,RICS 2nd ed.: substructure and frame,98,0,2,RICS 2nd ed.: rebar,
+steel_pipe,kg,1,mass is the quantity,national,1,RICS 2nd ed.: steel frame,60,RICS 2nd ed.: substructure and frame,86,0,14,RICS 2nd ed.: steel piles (15% reuse counted with recycling),
+steel_plate,kg,1,mass is the quantity,national,1,RICS 2nd ed.: steel frame,60,RICS 2nd ed.: substructure and frame,86,0,14,RICS 2nd ed.: steel piles (15% reuse counted with recycling),
+cold_formed_steel,kg,1,mass is the quantity,national,1,RICS 2nd ed.: steel frame,60,RICS 2nd ed.: frame,98,0,2,RICS 2nd ed.: light gauge galvanised steel,
+softwood_lumber,m3,428,EPD 845 declared unit (oven dry),national,2,RICS 2nd ed.: timber frames,60,RICS 2nd ed.: superstructure frame,79,20,1,RICS 2nd ed.: solid untreated timber,0
+softwood_plywood,m3,500,EPD 855 declared unit (oven dry),national,10,RICS 2nd ed.: timber floors (boards),60,RICS 2nd ed.: superstructure frame,0,99,1,RICS 2nd ed.: wood-panel products,0
+i_joist,m,3.84,EPD 1057 declared unit (oven dry),national,2,RICS 2nd ed.: timber frames,60,RICS 2nd ed.: superstructure frame,40,59,1,RICS 2nd ed.: engineered timber,0
+gypsum_board_type_x,m3,697,EPD11048 declared unit (1030 kg per 1.477 m3),regional,4,RICS 2nd ed.: plasterboard,30,RICS 1st ed.: internal partitioning and dry lining,17,0,83,RICS 2nd ed.: plasterboard,
+glass_mat_gypsum_sheathing,m3,855,GA EPD 206 declared unit (1263 kg per 1.477 m3),regional,4,RICS 2nd ed.: plasterboard,60,behind the cladding: lasts with the wall,17,0,83,RICS 2nd ed.: plasterboard,
+fibreglass_batt,m3,12.0,NAIMA EPD declared unit (0.421 kg per 35 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the wall: lasts with the wall,1,0,99,RICS 2nd ed.: mineral insulation,
+mineral_wool_batt,m3,30.8,ROCKWOOL EPD declared unit (1.2 kg per 39 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the wall: lasts with the wall,1,0,99,RICS 2nd ed.: mineral insulation,
+mineral_wool_board,m3,100,NAIMA EPD declared unit (3.29 kg per 32.9 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the wall: lasts with the wall,1,0,99,RICS 2nd ed.: mineral insulation,
+fibreglass_loose_fill,m3,6.87,NAIMA EPD declared unit (0.46 kg per 67 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the roof: lasts with the building,1,0,99,RICS 2nd ed.: mineral insulation,
+xps_insulation,m3,28.0,FOAMULAR EPD declared unit (0.806 kg per 28.8 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the wall: lasts with the wall,0,95,5,RICS 2nd ed.: hydrocarbon insulation,3.38
+eps_insulation,m3,14.4,EPS-IA EPD declared unit (0.578 kg per 40.1 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the wall: lasts with the wall,0,95,5,RICS 2nd ed.: hydrocarbon insulation,3.38
+cellulose_dense_pack,m3,48.1,IGLOO EPD declared unit (1.86 kg per 38.7 mm m2),regional,7,RICS 2nd ed.: insulation,60,inside the wall: lasts with the wall,0,95,5,RICS 2nd ed.: bio-based insulation,0
+gravel_base,m3,2000,Stoneway EPD declared unit (2.0 t per m3),local,10,RICS 2nd ed.: aggregate,60,under the slab: lasts with the building,97.5,0,2.5,RICS 2nd ed.: unbound aggregate,
+fibre_cement_cladding,m2,9.79,James Hardie EPD declared unit,national,5,RICS 2nd ed.: cladding (stone cladding and roof cladding are both 5%),30,RICS 2nd ed.: opaque modular cladding,0,0,100,not in RICS table: landfill assumed,
+vinyl_siding,m2,2.17,VSI EPD declared unit,national,5,RICS 2nd ed.: cladding (stone cladding and roof cladding are both 5%),30,RICS 2nd ed.: opaque modular cladding,0,100,0,RICS 2nd ed.: plastics,1.41
+steel_roofing,m2,4.3,ASSUMED: 0.48 mm (26 ga) steel plus 15% for seams (EPD gives no mass),national,5,RICS 2nd ed.: roof cladding,30,RICS 2nd ed.: roof coverings (standing seam metal),98,0,2,RICS 2nd ed.: light gauge galvanised steel,
+asphalt_shingles,m2,11.5,ASSUMED: 235 lb per 100 sq ft (typical 3-tab; EPD gives no mass),national,5,RICS 2nd ed.: roof cladding,30,RICS 1st ed.: roof coverings,0,0,100,not in RICS table: landfill assumed,
+pvc_window_fixed,m2,25,ASSUMED: two 3 mm panes plus PVC frame (EPD gives no mass),regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass (frame treated the same),
+pvc_window_casement,m2,25,ASSUMED: two 3 mm panes plus PVC frame (EPD gives no mass),regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass (frame treated the same),
+pvc_window_awning,m2,25,ASSUMED: two 3 mm panes plus PVC frame (EPD gives no mass),regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass (frame treated the same),
+pvc_window_sliding,m2,25,ASSUMED: two 3 mm panes plus PVC frame (EPD gives no mass),regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass (frame treated the same),
+flat_glass,kg,1,mass is the quantity,regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass,
+steel_door,m2,25,ASSUMED: insulated steel slab and frame (EPD mass not read),national,1,RICS 2nd ed.: steel frame,20,RICS 2nd ed.: doors,98,0,2,RICS 2nd ed.: light gauge galvanised steel,

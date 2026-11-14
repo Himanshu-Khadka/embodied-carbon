@@ -2,6 +2,7 @@
 
 import { fmt } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
+import type { StageLine } from "@/lib/carbon";
 import type { Report, Status } from "@/lib/types";
 import { Donut, type Slice } from "./Donut";
 import type { Stop } from "./FloorSlider";
@@ -13,6 +14,7 @@ interface Props {
   report: Report;
   name: string;
   total: number;
+  stages: StageLine[] | null; // A1-A3 then A4-C4; null on results before engine 21
   area: number;
   areaEdited: boolean;
   jurisdiction: string;
@@ -65,7 +67,7 @@ export function FinalReport(p: Props) {
             <dt>Sheets read</dt>
             <dd className="num">{R.sheets.length}</dd>
             <dt>Life cycle stages</dt>
-            <dd>A1–A3</dd>
+            <dd>{p.stages ? "A1–A3 headline, A1–C4 below" : "A1–A3"}</dd>
           </dl>
         </div>
 
@@ -154,9 +156,30 @@ export function FinalReport(p: Props) {
           <dt>Embodied carbon, A1–A3</dt>
           <dd>
             Greenhouse gas emissions from raw material supply, transport to the factory and manufacturing of the building
-            materials, in kilograms of CO₂ equivalent. Construction (A4–A5), use (B), operational energy and end of life (C)
-            are not included.
+            materials, in kilograms of CO₂ equivalent.
+            {p.stages
+              ? " The headline figures are A1–A3; the stages after it are listed below."
+              : " Construction (A4–A5), use (B), operational energy and end of life (C) are not included."}
           </dd>
+          {p.stages && R.stages && (
+            <>
+              <dt>Life cycle stages</dt>
+              <dd>
+                {p.stages.map((s) => (
+                  <span key={s.id} className="fr-line">
+                    {s.id.replace("-", "–")} {s.label.toLowerCase()}: {fmt(s.kg)} kgCO₂e
+                  </span>
+                ))}
+                <span className="fr-line">
+                  <b>A1–C4 whole life: {fmt(p.stages.reduce((a, s) => a + s.kg, 0))} kgCO₂e</b>
+                </span>
+                A4–C4 use published default rates: truck transport (US EPA 2025), site waste, service lives over a{" "}
+                {R.stages.study_period_years}-year study period, site work, demolition and end-of-life routes (RICS Whole Life
+                Carbon Assessment, 1st and 2nd editions). Operational energy (B6) and recycling credits (module D) are not
+                included.
+              </dd>
+            </>
+          )}
           <dt>Floor area</dt>
           <dd>
             {p.areaEdited ? "Entered by the user." : `Read from the drawings (${R.area_source || "plans"}).`} Used for kgCO₂e/m².

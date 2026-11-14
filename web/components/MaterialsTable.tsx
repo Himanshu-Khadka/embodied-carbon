@@ -312,6 +312,12 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                           )}
                           {r.factor || "–"}
                         </dd>
+                        {r.stages && (
+                          <>
+                            <dt>After A1–A3</dt>
+                            <dd>{r.stages.basis}</dd>
+                          </>
+                        )}
                       </dl>
                     </td>
                   </tr>

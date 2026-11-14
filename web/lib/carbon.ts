@@ -69,6 +69,36 @@ export function withFloorArea(r: Report, qty: number[], area: number): number[] 
   return r.boq.map((row, i) => (row.material === "benchmark" ? (area > 0 ? area : row.qty) : qty[i]));
 }
 
+export interface StageLine {
+  id: string;
+  label: string;
+  kg: number;
+}
+
+/** Whole-life stages: A1-A3 as shown (edits, swaps, picks) and A4-C4 from the
+ * edited quantities and floor area. Swaps change A1-A3 only. Null before engine 21. */
+export function lifeCycle(r: Report, qty: number[], a13: number, area: number): StageLine[] | null {
+  const st = r.stages;
+  if (!st) return null;
+  const t = { A4: 0, A5: 0, B4: 0, C: 0 };
+  r.boq.forEach((row, i) => {
+    const s = row.stages;
+    if (!s) return;
+    t.A4 += s.A4 * qty[i];
+    t.A5 += s.A5 * qty[i];
+    t.B4 += s.B4 * qty[i];
+    t.C += s.C * qty[i];
+  });
+  const kg: Record<string, number> = {
+    "A1-A3": a13,
+    A4: t.A4,
+    A5: t.A5 + st.site_kg_per_m2 * area,
+    B4: t.B4,
+    "C1-C4": t.C + st.demolition_kg_per_m2 * area,
+  };
+  return st.modules.map((m) => ({ id: m.id, label: m.label, kg: kg[m.id] ?? m.kg }));
+}
+
 export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts, picks: Record<number, number> = {}): string {
   const kg = rowKg(r, qty, active, true, picks);
   const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -91,6 +121,11 @@ export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Fac
     ["screw pile length m", facts.pile].map(cell).join(","),
     ["total kgCO2e A1-A3", sum(kg).toFixed(0)].map(cell).join(","),
   );
+  const stages = lifeCycle(r, qty, sum(kg), +facts.area || r.floor_area_m2);
+  if (stages) {
+    for (const s of stages.slice(1)) lines.push([`kgCO2e ${s.id} (${s.label.toLowerCase()})`, s.kg.toFixed(0)].map(cell).join(","));
+    lines.push(["total kgCO2e A1-C4 (module D not counted)", sum(stages.map((s) => s.kg)).toFixed(0)].map(cell).join(","));
+  }
   return lines.join("\n");
 }
 

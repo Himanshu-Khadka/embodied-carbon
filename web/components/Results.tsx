@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { boqCsv, summarize, withFloorArea, withPileLength } from "@/lib/carbon";
+import { boqCsv, lifeCycle, summarize, withFloorArea, withPileLength } from "@/lib/carbon";
 import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
 import { FAMILIES, familyColor, familyOf } from "@/lib/families";
 import { floorOf, floorStops, WHOLE } from "@/lib/floors";
@@ -21,6 +21,7 @@ import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
 import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
+import { StagesTable } from "./StagesTable";
 
 const JURISDICTIONS = [
   "",
@@ -94,6 +95,8 @@ export function Results({ report: R }: { report: Report }) {
   const s = useMemo(() => summarize(R, qty, active, false, ratios), [R, qty, active, ratios]);
   const area = +facts.area || R.floor_area_m2;
   const pct = (v: number) => (100 * v) / (s.total || 1);
+  const stages = lifeCycle(R, qty, s.total, area); // A1-A3 plus A4-C4, null on old results
+  const wholeLife = stages ? stages.reduce((a, x) => a + x.kg, 0) : null;
   const name = R.name
     .replace(/_Drawings.*$/, "")
     .replace(/_R\d+$/, "")
@@ -331,9 +334,20 @@ export function Results({ report: R }: { report: Report }) {
             </dd>
           </div>
           <div>
-            <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing.">Life cycle stages</dt>
+            <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing. The headline numbers are A1–A3.">Life cycle stages</dt>
             <dd>{R.module}</dd>
           </div>
+          {wholeLife != null && (
+            <div>
+              <dt className="tip" data-tip="A1–A3 plus transport to site, construction, replacements and end of life (A4–C4), at published default rates. Module D not counted.">
+                Whole life
+              </dt>
+              <dd>
+                <b className={flash} key={`w${Math.round(wholeLife)}`}>{fmt(wholeLife)}</b> kgCO₂e
+                <span className="muted"> · A1–C4</span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="tip" data-tip="Share of the carbon from quantities measured or read on the drawings; the rest is assumed.">Read from drawings</dt>
             <dd>
@@ -463,6 +477,8 @@ export function Results({ report: R }: { report: Report }) {
         </p>
       </section>
 
+      {stages && R.stages && <StagesTable stages={R.stages} lines={stages} area={area} />}
+
       {R.swaps.length > 0 && (
         <section>
           <h2>Lower-carbon swaps</h2>
@@ -578,6 +594,27 @@ export function Results({ report: R }: { report: Report }) {
             ))}
           </ul>
         </details>
+        {R.stages && (
+          <details>
+            <summary>Life cycle rates ({R.stages.rates.length})</summary>
+            <table className="plain compact">
+              <tbody>
+                {R.stages.rates.map((x, i) => (
+                  <tr key={i}>
+                    <td className="code">{x.stage.replace(" ", ", ")}</td>
+                    <td>
+                      {x.what}: <span className="num">{x.value}</span> {x.unit}
+                    </td>
+                    <td className="muted">
+                      {x.source}
+                      {x.note && `. ${x.note}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        )}
         <details>
           <summary>Not counted ({R.not_counted.length})</summary>
           <ul>
@@ -628,6 +665,7 @@ export function Results({ report: R }: { report: Report }) {
       report={R}
       name={name}
       total={s.total}
+      stages={stages}
       area={area}
       areaEdited={!!facts.area}
       jurisdiction={facts.jurisdiction}

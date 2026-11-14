@@ -23,6 +23,40 @@ export interface BoqRow {
   by?: "rules" | "ai"; // "ai" when Claude filled a gap the drawing rules left
   source?: string; // how the quantity was got, e.g. "1.42 pt wall lines on A101"
   pile_type?: string; // screw pile rows: the type in Report.piles
+  stages?: RowStages | null; // engine version 21 on; null = no life cycle data
+}
+
+/** kgCO2e per unit of quantity for the stages after A1-A3 (engine stages.py). */
+export interface RowStages {
+  A4: number;
+  A5: number; // site waste only; site work is per m² of floor
+  B4: number;
+  C: number; // C2-C4; demolition (C1) is per m² of floor
+  life_years: number;
+  replacements: number;
+  basis: string; // mass, distance, waste %, life and end of life used, with sources
+}
+
+export interface StageRate {
+  stage: string; // "A4 C2" when a rate is used by two stages
+  what: string;
+  value: number;
+  unit: string;
+  source: string;
+  note: string;
+}
+
+/** A4-C4 beside the A1-A3 headline (engine version 21 on). */
+export interface Stages {
+  study_period_years: number;
+  modules: { id: string; label: string; kg: number; parts?: Record<string, number> }[];
+  total_kg: number;
+  site_kg_per_m2: number;
+  demolition_kg_per_m2: number;
+  not_estimated_kg: number; // A1-A3 of rows with no life cycle data
+  not_estimated: string[];
+  module_d: string;
+  rates: StageRate[];
 }
 
 /** Sizes of one screw pile. */
@@ -123,6 +157,7 @@ export interface Report {
   scanned_pages?: number[]; // pages that were pictures, read by OCR + line tracing
   api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
   by_floor?: Record<string, number>;
+  stages?: Stages;
 }
 
 // Things the drawings don't give; the user enters them.
