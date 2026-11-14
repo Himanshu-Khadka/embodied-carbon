@@ -22,7 +22,7 @@ from embodied_carbon.ranges import carbon_range
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 20  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 21  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -86,7 +86,7 @@ def plan_walls(outline_pt, perimeter_m, wall_type, pieces_pt, mm_per_pt):
     return walls
 
 
-def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
+def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=()):
     """PNG of the plan around the building, plus the outline, interior
     wall faces and each measured wall in that image's pixels."""
     page = doc[page_index]
@@ -131,6 +131,11 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
             {k: v for k, v in w.items() if k != "pt"}
             | {"id": f"{page_index}-{i}", "line": px(*w["pt"][0]) + px(*w["pt"][1])}
             for i, w in enumerate(walls)
+        ],
+        # windows and doors found in the outside walls (3D model)
+        "openings": [
+            {k: v for k, v in o.items() if k != "pt"} | {"line": px(*o["pt"][0]) + px(*o["pt"][1])}
+            for o in openings
         ],
     }
 
@@ -180,7 +185,7 @@ def build_report(pdf_path, engine="hybrid"):
             p.get("mm_per_pt", 0.0),
         )
         view = plan_view(
-            doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}), walls
+            doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}), walls, s.get("openings_pt", [])
         )
         plans.append(
             view

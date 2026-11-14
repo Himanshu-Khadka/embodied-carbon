@@ -28,8 +28,20 @@ interface Base {
   floor: string; // storey the carbon rows are on: "Foundation", "Main", "Roof"...
 }
 
+/** A window or door cut out of a wall: along the wall from its start (u, m) and up from its base (v, m). */
+export interface Hole {
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+}
+
+export type OpeningType = "window" | "door" | "garage";
+
 export type Part =
-  | (Base & { kind: "wall"; storey: string; group: string; exterior: boolean; a: Pt; b: Pt; y0: number; h: number; t: number; inward: Pt })
+  | (Base & { kind: "wall"; storey: string; group: string; exterior: boolean; a: Pt; b: Pt; y0: number; h: number; t: number; inward: Pt; holes: Hole[] })
+  | (Base & { kind: "opening"; storey: string; type: OpeningType; wall: string; a: Pt; b: Pt; y0: number; h: number; t: number; inward: Pt; read: boolean })
+  | (Base & { kind: "gable"; storey: string; tris: number[]; area: number })
   | (Base & { kind: "slab"; storey: string; poly: Pt[]; y0: number; t: number })
   | (Base & { kind: "roof"; poly: Pt[]; y0: number; rise: number; form: RoofForm; tris: number[]; peak: number });
 
@@ -54,6 +66,8 @@ const INT_T = 0.12; // interior wall when no face gap was measured
 const SLAB_T = 0.25;
 const MIN_STOREY = 0.5; // a "storey" lower than this sits inside the roof
 const GRID = 0.2; // roof surface mesh, m
+const ROOF_T = 0.2; // roof build-up seen at the fascia, m
+const PARAPET_H = 0.3; // flat roofs: low parapet round the edge
 
 const ORDER = ["Foundation", "Basement", "Main", "Second", "Third", "Fourth", "Fifth"];
 
@@ -300,8 +314,44 @@ export function buildModel(r: Report): Model {
           h,
           t: exterior ? EXT_T : w.thickness_mm ? Math.min(Math.max(w.thickness_mm / 1000, 0.08), 0.4) : INT_T,
           inward: exterior ? inward : [0, 0],
+          holes: [],
         });
       }
+      // windows and doors found on the plan go into the outside wall they sit in
+      const ext = parts.filter((p): p is Extract<Part, { kind: "wall" }> => p.kind === "wall" && p.plan === k && p.exterior);
+      (plan.openings ?? []).forEach((o, n) => {
+        const a = at([o.line[0], o.line[1]]);
+        const b2 = at([o.line[2], o.line[3]]);
+        const host = ext
+          .map((w) => ({ w, u: along(w, a), v: along(w, b2) }))
+          .find(({ w, u, v }) => u.off < 0.3 && v.off < 0.3 && Math.min(u.t, v.t) > -0.15 && Math.max(u.t, v.t) < wallLen(w) + 0.15);
+        if (!host) return;
+        const { w } = host;
+        const u0 = Math.max(Math.min(host.u.t, host.v.t), 0.05);
+        const u1 = Math.min(Math.max(host.u.t, host.v.t), wallLen(w) - 0.05);
+        const v0 = Math.min(o.sill_m, h - 0.3);
+        const v1 = Math.min(v0 + o.height_m, h - 0.1);
+        if (u1 - u0 < 0.2 || v1 - v0 < 0.2) return;
+        w.holes.push({ u0, u1, v0, v1 });
+        const dir: Pt = [(w.b[0] - w.a[0]) / wallLen(w), (w.b[1] - w.a[1]) / wallLen(w)];
+        parts.push({
+          kind: "opening",
+          id: `${w.id}-o${n}`,
+          plan: k,
+          storey,
+          element: "openings",
+          floor: storey,
+          type: o.kind,
+          wall: w.id,
+          a: [w.a[0] + dir[0] * u0, w.a[1] + dir[1] * u0],
+          b: [w.a[0] + dir[0] * u1, w.a[1] + dir[1] * u1],
+          y0: y + v0,
+          h: v1 - v0,
+          t: w.t,
+          inward: w.inward,
+          read: !!o.height_read,
+        });
+      });
       if (!(plan.walls ?? []).length) notes.push(`${storey} floor: this result has no wall-by-wall data. Read the set again to see its walls.`);
       top = { plan: k, poly, y: y + h };
     } else if (top) {
@@ -312,33 +362,62 @@ export function buildModel(r: Report): Model {
 
   if (top) {
     const rise = r.roof?.rise_per_12 ?? 0;
+    const k = rise / 12;
     const o = r.roof?.overhang_m ?? (rise > 0 ? 0.3 : 0);
     const poly = grow(top.poly, o);
     const said = roofForm(r.roof?.slope);
     const b = box(poly);
     const rect = Math.abs(signedArea(poly)) / ((b.x1 - b.x0) * (b.z1 - b.z0) || 1) > 0.95;
     const form: RoofForm = rise <= 0 ? "flat" : rect && (said === "gable" || said === "shed") ? said : "hip";
-    const tris = roofTriangles(poly, top.y, rise, form);
-    const peak = tris.length ? Math.max(...tris.filter((_, i) => i % 3 === 1)) - top.y : SLAB_T;
-    parts.push({ kind: "roof", id: "roof", plan: top.plan, element: "roof", floor: "Roof", poly, y0: top.y, rise, form, tris, peak });
-    if (form === "flat") notes.push("No roof slope written on the drawings, so the roof is drawn flat.");
+    // the eaves drop below the wall top by the overhang's run, so the roof sits on the walls
+    const eave = top.y - o * k;
+    const tris = roofTriangles(poly, eave, rise, form);
+    const peak = (tris.length ? Math.max(...tris.filter((_, i) => i % 3 === 1)) : top.y + PARAPET_H) - top.y;
+    const storey = parts.find((p) => p.plan === top!.plan && p.kind === "slab");
+    parts.push({ kind: "roof", id: "roof", plan: top.plan, element: "roof", floor: "Roof", poly, y0: eave, rise, form, tris, peak });
+    if (form === "gable") {
+      const g = gableTriangles(box(top.poly), top.y, k);
+      parts.push({ kind: "gable", id: "gable", plan: top.plan, storey: storey?.kind === "slab" ? storey.storey : "", element: "walls", floor: storey?.kind === "slab" ? storey.storey : "", tris: g.tris, area: g.area });
+    }
+    if (form === "flat") notes.push("No roof slope written on the drawings, so the roof is drawn flat with a low parapet.");
     else if (said && said !== form) notes.push(`The drawings say ${said}; the top floor isn't a plain rectangle, so the roof is drawn hipped at ${fmtRise(rise)}:12 over its outline.`);
+    else if (!said) notes.push(`No roof shape written on the drawings, so the roof is drawn hipped at ${fmtRise(rise)}:12 over the top floor.`);
   }
 
-  if (parts.some((p) => p.kind === "wall" && p.exterior)) notes.push("Windows and doors are in the carbon but not cut out of the walls: the drawings give their sizes, not where each one sits.");
+  const openings = parts.filter((p) => p.kind === "opening");
+  const plansWithWalls = r.plans.filter((p) => (p.walls ?? []).some((w) => w.kind === "exterior"));
+  if (plansWithWalls.length && !plansWithWalls.some((p) => p.openings)) {
+    notes.push("This result has no window positions. Read the set again to see windows and doors in the walls.");
+  } else if (openings.length) {
+    const typical = openings.filter((p) => p.kind === "opening" && !p.read).length;
+    notes.push(
+      `${openings.length} windows and doors placed where the plans break the walls${typical ? `; ${typical} without a size label use typical heights` : ", sizes from the plan labels"}.`,
+    );
+  }
 
-  const xs = parts.flatMap((p) => (p.kind === "wall" ? [p.a[0], p.b[0]] : p.poly.map((q) => q[0])));
-  const zs = parts.flatMap((p) => (p.kind === "wall" ? [p.a[1], p.b[1]] : p.poly.map((q) => q[1])));
-  const ys = parts.map((p) => (p.kind === "wall" ? p.y0 + p.h : p.kind === "roof" ? p.y0 + p.peak : p.y0 + p.t));
+  const flat = parts.filter((p) => p.kind !== "gable") as Exclude<Part, { kind: "gable" }>[];
+  const xs = flat.flatMap((p) => ("poly" in p ? p.poly.map((q) => q[0]) : [p.a[0], p.b[0]]));
+  const zs = flat.flatMap((p) => ("poly" in p ? p.poly.map((q) => q[1]) : [p.a[1], p.b[1]]));
+  const ys = flat.map((p) => (p.kind === "roof" ? p.y0 + p.peak : p.kind === "slab" ? p.y0 + p.t : p.y0 + p.h));
   const size: [number, number, number] = [
     Math.max(...xs) - Math.min(...xs),
-    Math.max(...ys, 0) - Math.min(...parts.map((p) => p.y0)),
+    Math.max(...ys, 0) - Math.min(...flat.map((p) => p.y0)),
     Math.max(...zs) - Math.min(...zs),
   ];
   return { parts, size, notes };
 }
 
 const fmtRise = (x: number) => (Math.round(x * 10) / 10).toString();
+
+const wallLen = (w: { a: Pt; b: Pt }) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+
+/** A point's distance along a wall from its start (t) and off its line (off), m. */
+function along(w: { a: Pt; b: Pt }, [x, z]: Pt): { t: number; off: number } {
+  const L = wallLen(w) || 1;
+  const [ux, uz] = [(w.b[0] - w.a[0]) / L, (w.b[1] - w.a[1]) / L];
+  const [dx, dz] = [x - w.a[0], z - w.a[1]];
+  return { t: dx * ux + dz * uz, off: Math.abs(dx * uz - dz * ux) };
+}
 
 /** Height of a storey: the tallest plan of that storey. */
 function levelHeight(r: Report, levels: { plan: number; storey: string }[], storey: string): number {
@@ -354,7 +433,57 @@ function levelHeight(r: Report, levels: { plan: number; storey: string }[], stor
  * Gable / shed: over the rectangle, rising across its short side.
  */
 export function roofTriangles(poly: Pt[], y0: number, rise: number, form: RoofForm): number[] {
-  if (form === "flat" || rise <= 0) return [];
+  if (form === "flat" || rise <= 0) return parapet(poly, y0);
+  const top = roofSurface(poly, y0, rise, form);
+  // a solid roof: the underside the build-up's depth lower, closed round the edges
+  const under = top.map((v, i) => (i % 3 === 1 ? v - ROOF_T : v));
+  return [...top, ...under, ...rimOf(top, ROOF_T)];
+}
+
+/** Flat roof: slab top plus a low parapet round the edge. */
+function parapet(poly: Pt[], y0: number): number[] {
+  const out: number[] = [];
+  const n = poly.length;
+  const t = 0.15;
+  const inner = grow(poly, -t);
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [poly[i], poly[(i + 1) % n]];
+    const [c, d] = [inner[i], inner[(i + 1) % n]];
+    const y1 = y0 + SLAB_T + PARAPET_H; // above the roof slab
+    // outer face, inner face, cap
+    out.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y0, a[1], b[0], y1, b[1], a[0], y1, a[1]);
+    out.push(c[0], y0, c[1], d[0], y0, d[1], d[0], y1, d[1], c[0], y0, c[1], d[0], y1, d[1], c[0], y1, c[1]);
+    out.push(a[0], y1, a[1], b[0], y1, b[1], d[0], y1, d[1], a[0], y1, a[1], d[0], y1, d[1], c[0], y1, c[1]);
+  }
+  return out;
+}
+
+/**
+ * Vertical faces closing a surface mesh round its open edges (edges used
+ * by only one triangle), down by `depth`: the fascia and the rakes.
+ */
+function rimOf(tris: number[], depth: number): number[] {
+  const key = (i: number) => `${tris[i].toFixed(3)},${tris[i + 1].toFixed(3)},${tris[i + 2].toFixed(3)}`;
+  const count = new Map<string, { n: number; a: number; b: number }>();
+  for (let t = 0; t < tris.length; t += 9)
+    for (const [i, j] of [[t, t + 3], [t + 3, t + 6], [t + 6, t]]) {
+      const [ka, kb] = [key(i), key(j)];
+      const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const e = count.get(k);
+      if (e) e.n++;
+      else count.set(k, { n: 1, a: i, b: j });
+    }
+  const out: number[] = [];
+  for (const { n, a, b } of count.values()) {
+    if (n !== 1) continue;
+    const [ax, ay, az, bx, by, bz] = [tris[a], tris[a + 1], tris[a + 2], tris[b], tris[b + 1], tris[b + 2]];
+    out.push(ax, ay, az, bx, by, bz, bx, by - depth, bz, ax, ay, az, bx, by - depth, bz, ax, ay - depth, az);
+  }
+  return out;
+}
+
+/** The roof's top surface. */
+export function roofSurface(poly: Pt[], y0: number, rise: number, form: RoofForm): number[] {
   const k = rise / 12;
   const b = box(poly);
   if (form !== "hip") {
@@ -365,11 +494,11 @@ export function roofTriangles(poly: Pt[], y0: number, rise: number, form: RoofFo
     if (form === "shed") {
       const H = (v1 - v0) * k;
       const [e, f] = [w(u0, y0 + H, v0), w(u1, y0 + H, v0)];
-      return [[d, c, f], [d, f, e], [a, e, f], [a, f, bb], [a, d, e], [bb, f, c]].flat(2);
+      return [[d, c, f], [d, f, e]].flat(2);
     }
     const H = ((v1 - v0) / 2) * k;
     const [r1, r2] = [w(u0, y0 + H, (v0 + v1) / 2), w(u1, y0 + H, (v0 + v1) / 2)];
-    return [[a, r1, r2], [a, r2, bb], [d, c, r2], [d, r2, r1], [a, d, r1], [bb, r2, c]].flat(2);
+    return [[a, r1, r2], [a, r2, bb], [d, c, r2], [d, r2, r1]].flat(2);
   }
   // hip: height field on a grid that keeps the outline's own lines, so the eaves stay straight
   const lines = (lo: number, hi: number, cuts: number[]) => {
@@ -405,6 +534,17 @@ export function roofTriangles(poly: Pt[], y0: number, rise: number, form: RoofFo
   return out;
 }
 
+/** Triangular gable-end walls of a gable roof, in the wall line, from the wall top to the roof. */
+export function gableTriangles(b: { x0: number; x1: number; z0: number; z1: number }, wallTop: number, k: number): { tris: number[]; area: number } {
+  const alongX = b.x1 - b.x0 >= b.z1 - b.z0;
+  const [u0, u1, v0, v1] = alongX ? [b.x0, b.x1, b.z0, b.z1] : [b.z0, b.z1, b.x0, b.x1];
+  const w = (u: number, yy: number, v: number) => (alongX ? [u, yy, v] : [v, yy, u]);
+  const H = ((v1 - v0) / 2) * k;
+  const tris: number[] = [];
+  for (const u of [u0, u1]) tris.push(...w(u, wallTop, v0), ...w(u, wallTop, v1), ...w(u, wallTop + H, (v0 + v1) / 2));
+  return { tris, area: (v1 - v0) * H };
+}
+
 /** kgCO₂e of a building element, on one storey or the whole house. */
 export function elementKg(r: Report, kg: number[], element: string, floor?: string): number {
   let s = 0;
@@ -423,9 +563,9 @@ export function partRows(r: Report, part: Part): number[] {
     .filter((i) => elementOf(r.boq[i].category).id === part.element && floorOf(r, i) === part.floor);
 }
 
-/** Does a part belong to the element the charts point at? Windows and doors sit in the outside walls. */
-export function partIs(part: Part, element: string): boolean {
-  if (element === "openings") return part.kind === "wall" && part.exterior;
+/** Does a part belong to the element the charts point at? With no windows placed, windows and doors light their walls. */
+export function partIs(part: Part, element: string, placed = true): boolean {
+  if (element === "openings" && !placed) return part.kind === "wall" && part.exterior;
   return part.element === element;
 }
 

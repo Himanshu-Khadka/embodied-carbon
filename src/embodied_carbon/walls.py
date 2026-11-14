@@ -24,6 +24,7 @@ from embodied_carbon import wallnet
 from embodied_carbon.concrete import PT_TO_MM, dimension_values_mm, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans, view_page
 from embodied_carbon.openings import opening_takeoff
+from embodied_carbon.openings3d import wall_openings
 from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.wallnet import drawing_segments
 
@@ -402,6 +403,12 @@ def wall_takeoff(pdf_path):
             outline = exterior_outline(page, mm_per_pt)
         x0, y0, x1, y1 = outline.bounds
         perimeter = outline.length * mm_per_pt / 1000
+        try:  # where windows and doors sit, for the 3D model only
+            placed = wall_openings(
+                page, list(outline.exterior.coords), wall_segments(page, mm_per_pt), mm_per_pt, pdf_path, index
+            )
+        except Exception:
+            placed = []
         storeys.append(
             {
                 "plan": f"page {index + 1} ({title})" + (f", {where}" if where else ""),
@@ -419,6 +426,7 @@ def wall_takeoff(pdf_path):
                 "height_m": height,
                 "height_source": source,
                 "gross_area_m2": perimeter * height,
+                "openings_pt": placed,
             }
         )
 

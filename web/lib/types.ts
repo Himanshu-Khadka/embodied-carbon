@@ -59,6 +59,8 @@ export interface Plan {
   page?: number; // 1-based PDF page
   origin_pt?: [number, number]; // image's top-left on the page, pt (engine version 20 on)
   zoom?: number; // image px per page pt
+  // windows and doors found in the outside walls, in image px (engine version 20 on)
+  openings?: { kind: "window" | "door" | "garage"; line: [number, number, number, number]; height_m: number; sill_m: number; height_read?: boolean }[];
   storey?: string; // floor name the BoQ rows use ("Main", "Second")
   width: number;
   height: number;

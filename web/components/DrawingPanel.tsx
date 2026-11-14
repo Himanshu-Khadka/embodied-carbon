@@ -666,9 +666,10 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
 
 /** A slab or the roof picked on the 3D model: its carbon and the rows behind it. */
 function PartDetail({ report: R, part: id, qty, kg, onQty }: { report: Report; part: string; qty: number[]; kg: number[]; onQty: (i: number, v: string) => void }) {
-  const part = useMemo(() => buildModel(R).parts.find((x) => x.id === id), [R, id]);
+  const parts = useMemo(() => buildModel(R).parts, [R]);
+  const part = parts.find((x) => x.id === id);
   if (!part) return null;
-  const d = describe(R, kg, {}, part);
+  const d = describe(R, kg, {}, part, parts);
   const rows = partRows(R, part);
   return (
     <div className="dp-detail">

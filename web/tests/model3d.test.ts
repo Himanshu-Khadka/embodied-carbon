@@ -55,7 +55,8 @@ describe("3D model from the takeoff", () => {
     expect(walls.filter((w) => w.storey === "Main").every((w) => w.y0 === 0)).toBe(true);
     expect(walls.filter((w) => w.storey === "Second").every((w) => w.y0 === 3)).toBe(true);
     const roof = m.parts.find((p) => p.kind === "roof")!;
-    expect(roof.y0).toBeCloseTo(5.5);
+    // eaves drop below the wall top by the overhang at the slope: 5.5 - 0.3 x 6/12
+    expect(roof.y0).toBeCloseTo(5.35);
     expect(m.parts.filter((p) => p.kind === "slab")).toHaveLength(2);
   });
 
@@ -108,8 +109,8 @@ describe("3D model from the takeoff", () => {
     if (roof?.kind !== "roof") throw new Error("no roof");
     expect(roof.form).toBe("hip");
     expect(Math.min(...roof.poly.map((q) => q[0]))).toBeCloseTo(-5.3);
-    // hip peak: half of 10.6 m at 6:12
-    expect(roof.peak).toBeCloseTo(2.65, 1);
+    // hip peak above the wall top: half of 10.6 m at 6:12, less the eave drop
+    expect(roof.peak).toBeCloseTo(2.5, 1);
   });
 
   it("follows an L-shaped top floor with a hipped roof", () => {
@@ -162,7 +163,7 @@ describe("3D model from the takeoff", () => {
     expect(partRows(r, ground)).toEqual([0]);
     expect(partRows(r, upper)).toEqual([1]);
     expect(partRows(r, roof)).toEqual([2]);
-    expect(partIs(m.parts.find((p) => p.kind === "wall" && p.exterior)!, "openings")).toBe(true);
+    expect(partIs(m.parts.find((p) => p.kind === "wall" && p.exterior)!, "openings", false)).toBe(true);
   });
 
   it("gives no walls to a storey inside the roof", () => {
@@ -191,5 +192,44 @@ describe("roof heights", () => {
     expect(edgeDistance([2, 5], U)).toBeCloseTo(2);
     expect(edgeDistance([2, 4], U)).toBeCloseTo(2);
     expect(edgeDistance([5, 2], U)).toBeCloseTo(2);
+  });
+});
+
+describe("windows and doors", () => {
+  it("cuts each opening the plan shows into the outside wall it sits in", () => {
+    const main = plan("Main", 2.7);
+    main.openings = [
+      { kind: "window", line: [20, 0, 32, 0], height_m: 1.219, sill_m: 0.881, height_read: true },
+      { kind: "door", line: [60, 0, 69, 0], height_m: 2.03, sill_m: 0, height_read: false },
+    ];
+    const m = buildModel(house([main]));
+    const wall = m.parts.find((p) => p.kind === "wall" && p.exterior);
+    if (wall?.kind !== "wall") throw new Error("no wall");
+    expect(wall.holes).toHaveLength(2);
+    expect(wall.holes[0].u0).toBeCloseTo(2);
+    expect(wall.holes[0].u1).toBeCloseTo(3.2);
+    expect(wall.holes[0].v0).toBeCloseTo(0.881);
+    expect(wall.holes[1].v0).toBe(0);
+    const ops = m.parts.filter((p) => p.kind === "opening");
+    expect(ops.map((p) => p.kind === "opening" && p.type)).toEqual(["window", "door"]);
+    expect(ops.every((p) => p.element === "openings" && p.floor === "Main")).toBe(true);
+    expect(partIs(ops[0], "openings")).toBe(true);
+    expect(m.notes.join(" ")).toMatch(/2 windows and doors placed/);
+  });
+
+  it("says so when a result has no window positions", () => {
+    const m = buildModel(house([plan("Main")]));
+    expect(m.notes.join(" ")).toMatch(/no window positions/);
+  });
+});
+
+describe("gable roof", () => {
+  it("closes the gable ends with wall up to the ridge", () => {
+    const m = buildModel(house([plan("Main")], "4:12 gable", 4));
+    const g = m.parts.find((p) => p.kind === "gable");
+    if (g?.kind !== "gable") throw new Error("no gable");
+    // 10 m wide, 5 m run at 4:12 = 1.667 m high: 2 x half x 10 x 1.667
+    expect(g.area).toBeCloseTo(16.67, 1);
+    expect(g.element).toBe("walls");
   });
 });
