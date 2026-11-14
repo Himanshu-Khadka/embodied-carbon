@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 // API page: make a key, then copy one of the setups below.
@@ -43,9 +44,9 @@ export default function Developers() {
   return (
     <>
       <div className="topbar">
-        <a className="wordmark" href="/">Carbon Ledger</a>
+        <Link className="wordmark" href="/">Carbon Ledger</Link>
         <span className="spacer" />
-        <a className="link" href="/">Back to report</a>
+        <Link className="link" href="/">Back to report</Link>
       </div>
       <main>
         <div className="sheet api">

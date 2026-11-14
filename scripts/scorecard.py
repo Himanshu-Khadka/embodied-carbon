@@ -21,7 +21,7 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore")
 
-from embodied_carbon.report import report
+from embodied_carbon.report import report  # noqa: E402 (after the warning filter)
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data/raw"
