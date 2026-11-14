@@ -40,6 +40,10 @@ minutes, 5 sign-ups per address per hour, 3 reset emails per email per hour.
 Settings (`/settings`): profile, password, report defaults (jurisdiction; screw pile length used
 only where the drawings leave it out), API keys, signed-in devices, delete account.
 
+Saved projects: every report a signed-in user gets is stored (gzipped engine JSON) and listed on the
+start page, so it opens again without re-reading the PDF. Edits and swaps are not saved yet. The free
+plan keeps the newest 100 (`lib/plans.ts`).
+
 Schema changes are numbered files in `db/migrations/`; the server applies new ones when it starts.
 
 Local database: `docker run -d -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=carbon -p 3306:3306 mysql:8.4`,

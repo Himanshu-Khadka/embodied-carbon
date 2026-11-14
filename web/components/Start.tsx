@@ -8,12 +8,22 @@ export type Stage =
   | { kind: "reading"; file: string; size: number; since: number }
   | { kind: "error"; message: string };
 
+export interface SavedProject {
+  id: string;
+  name: string;
+  total_kg: number | null;
+  created_at: string;
+}
+
 interface Props {
   stage: Stage;
   onFile: (f: File) => void;
+  projects?: SavedProject[];
+  onOpen?: (id: string) => void;
+  onDelete?: (id: string) => void;
 }
 
-export function Start({ stage, onFile }: Props) {
+export function Start({ stage, onFile, projects = [], onOpen, onDelete }: Props) {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const busy = stage.kind === "uploading" || stage.kind === "reading";
@@ -69,6 +79,39 @@ export function Start({ stage, onFile }: Props) {
           <dd>Change quantities, try lower-carbon products</dd>
         </div>
       </dl>
+      {projects.length > 0 && (
+        <section className="saved">
+          <h2>Saved projects</h2>
+          <table className="set-table">
+            <thead>
+              <tr>
+                <th>Drawing set</th>
+                <th>Read</th>
+                <th className="num">A1–A3, t CO₂e</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <button className="link" disabled={busy} onClick={() => onOpen?.(p.id)}>
+                      {p.name}
+                    </button>
+                  </td>
+                  <td>{new Date(p.created_at).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" })}</td>
+                  <td className="num">{p.total_kg == null ? "–" : (p.total_kg / 1000).toLocaleString("en-CA", { maximumFractionDigits: 1 })}</td>
+                  <td className="num">
+                    <button className="link quiet-link" disabled={busy} onClick={() => onDelete?.(p.id)}>
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
     </div>
   );
 }

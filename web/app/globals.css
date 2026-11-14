@@ -493,3 +493,10 @@ a.wordmark { color: inherit; text-decoration: none; }
 .set-newkey { margin-bottom: 16px; }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
 .btn.danger:hover { background: var(--danger); color: var(--paper); }
+
+/* saved projects on the start page */
+.saved { margin-top: 40px; }
+.saved h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; padding-bottom: 10px; border-bottom: 2px solid var(--rule-strong); margin: 0 0 8px; }
+.saved .set-table { max-width: none; }
+.saved .set-table th.num { text-align: right; }
+.quiet-link { color: var(--ink-3); font-size: 13px; }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Results } from "@/components/Results";
 import { Loading } from "@/components/Loading";
-import { type Stage, Start } from "@/components/Start";
+import { type SavedProject, type Stage, Start } from "@/components/Start";
 import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
 
@@ -17,12 +17,19 @@ export default function Home() {
   const picker = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<string | null>(null);
   const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
+  const [projects, setProjects] = useState<SavedProject[]>([]);
+  const loadProjects = () =>
+    fetch("/api/projects")
+      .then((r) => (r.ok ? r.json() : { projects: [] }))
+      .then((d) => setProjects(d.projects ?? []))
+      .catch(() => setProjects([]));
 
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((d) => setUser(d.mode === "open" ? null : (d.user?.name ?? null)))
       .catch(() => setUser(null));
+    loadProjects();
     fetch("/api/account/prefs")
       .then((r) => (r.ok ? r.json() : { prefs: {} }))
       .then((d) => setJurisdiction(d.prefs?.jurisdiction ?? ""))
@@ -38,6 +45,7 @@ export default function Home() {
     if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
     setReport(data);
     setLoads((n) => n + 1);
+    if (data.project_id) loadProjects();
     setStage({ kind: "idle" });
     window.scrollTo({ top: 0 });
   }
@@ -62,6 +70,21 @@ export default function Home() {
     } catch (e) {
       setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  async function openProject(id: string) {
+    setReport(null);
+    setStage({ kind: "reading", file: "saved project", size: 0, since: Date.now() });
+    try {
+      await finish(await fetch(`/api/projects/${encodeURIComponent(id)}`));
+    } catch (e) {
+      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function deleteProject(id: string) {
+    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    if (res?.ok) setProjects((all) => all.filter((p) => p.id !== id));
   }
 
   async function openSample(name: string) {
@@ -135,7 +158,7 @@ export default function Home() {
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} />
         ) : (
-          <Start stage={stage} onFile={analyze} />
+          <Start stage={stage} onFile={analyze} projects={projects} onOpen={openProject} onDelete={deleteProject} />
         )}
       </main>
     </>

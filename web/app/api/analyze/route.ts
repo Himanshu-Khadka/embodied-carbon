@@ -2,6 +2,8 @@ import { engine, fail } from "@/lib/engine";
 import { crossSite } from "@/lib/security";
 import { authMode, userFromRequest } from "@/lib/session";
 import { getPrefs } from "@/lib/accounts";
+import { log } from "@/lib/log";
+import { saveProject } from "@/lib/projects";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -36,5 +38,16 @@ export async function POST(req: Request) {
   const query = params.size ? `?${params}` : "";
   const body = new FormData();
   body.append("file", file, file.name);
-  return engine(`/api/takeoff${query}`, { method: "POST", body }); // engine route name
+  const res = await engine(`/api/takeoff${query}`, { method: "POST", body }); // engine route name
+  if (!res.ok || authMode() !== "accounts") return res;
+
+  // keep the report, so the project opens again without re-reading the PDF
+  const report = await res.json();
+  let projectId: string | null = null;
+  try {
+    projectId = await saveProject(user, report);
+  } catch (e) {
+    log.error("project not saved", { user: user.id, error: e }); // the user still gets the result
+  }
+  return Response.json({ ...report, project_id: projectId });
 }
