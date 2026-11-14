@@ -16,9 +16,12 @@ from functools import cache
 import numpy as np
 import pymupdf
 
+from embodied_carbon.fonts import TEXT_ONLY
+
 DPI = 250  # ~3500 px across a tabloid sheet: notes read reliably, ~4 s a sheet
 MIN_CONFIDENCE = 0.6
 TILE_PX, OVERLAP_PX = 1400, 200
+SCAN_MARK = "carbon-ledger: rebuilt from scan"  # metadata of scans.py copies
 
 
 def available():
@@ -36,9 +39,17 @@ def _engine():
     return RapidOCR()
 
 
+def from_scan(page):
+    """True for a sheet rebuilt from a scanned picture by scans.py."""
+    return SCAN_MARK in (page.parent.metadata or {}).get("keywords", "")
+
+
 def drawn_text(page):
     """True when the sheet's notes are probably drawn as lines: many
-    drawings and hardly any real text."""
+    drawings and hardly any real text. Sheets rebuilt from a scan
+    (scans.py) were read by OCR already."""
+    if from_scan(page):
+        return False
     words = len(page.get_text("words"))
     return words < 400 and len(page.get_drawings()) > 1000
 
@@ -54,13 +65,28 @@ def clean(text):
     return " ".join(text.split())
 
 
+def scan_lines(page):
+    """[(text, rect)] of a sheet rebuilt from a scan: the OCR lines scans.py
+    wrote back as text, one line each, top to bottom."""
+    lines = []
+    for block in page.get_text("dict", flags=TEXT_ONLY)["blocks"]:
+        for line in block.get("lines", []):
+            text = " ".join(span["text"] for span in line["spans"]).strip()
+            if text:
+                rect = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
+                lines.append((clean(text), rect))
+    return sorted(lines, key=lambda line: (line[1].y0, line[1].x0))
+
+
 @cache
 def page_lines(pdf_path, index):
     """[(text, rect in points as displayed)] read off one sheet by OCR,
     top to bottom. [] when OCR isn't installed or the sheet has real text."""
+    page = pymupdf.open(pdf_path)[index]
+    if from_scan(page):
+        return scan_lines(page)
     if not available():
         return []
-    page = pymupdf.open(pdf_path)[index]
     if not drawn_text(page):
         return []
     pix = page.get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)

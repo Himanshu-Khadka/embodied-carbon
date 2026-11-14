@@ -301,6 +301,11 @@ export function Results({ report: R }: { report: Report }) {
               {R.engine === "hybrid" ? "Drawing rules, AI for gaps" : "Drawing rules"}
               {R.api && <span className="muted"> · ${R.api.cost_usd.toFixed(3)}</span>}
               {R.ai_reason && <span className="muted small block">{R.ai_reason}</span>}
+              {R.scanned_pages && R.scanned_pages.length > 0 && (
+                <span className="muted small block">
+                  Scanned set: {R.scanned_pages.length} sheets read off the picture. Check the plan outline.
+                </span>
+              )}
             </dd>
           </div>
           <div>

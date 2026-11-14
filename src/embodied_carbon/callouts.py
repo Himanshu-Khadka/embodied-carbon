@@ -23,6 +23,7 @@ import sys
 import pymupdf
 
 from embodied_carbon import ocr
+from embodied_carbon.fonts import TEXT_ONLY
 from embodied_carbon.intake import index_sheets
 
 INCH = 25.4
@@ -238,7 +239,7 @@ def text_lines(pdf_path, index):
     turned upright), one entry per row of words, top to bottom."""
     page = pymupdf.open(pdf_path)[index]
     spans = []
-    for block in page.get_text("dict")["blocks"]:
+    for block in page.get_text("dict", flags=TEXT_ONLY)["blocks"]:
         for line in block.get("lines", []):
             text = "".join(s["text"] for s in line["spans"]).strip()
             if text:

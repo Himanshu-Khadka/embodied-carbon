@@ -200,13 +200,14 @@ def drawn_label_openings(pdf_path):
     for storey, (index, _, view) in enumerate(floor_plans(pdf_path)):
         found = ocr.page_lines(pdf_path, index)
         sizes = Counter()
-        for i, (text, rect) in enumerate(found):
+        for text, rect in found:
             m = INCH_SIZE.match(text.replace(" ", ""))
             if not m:
                 continue
-            near = [t for t, r in found[max(0, i - 3):i + 4]
-                    if "WINDOW" in t and abs(r.x0 - rect.x0) < 3 * rect.height
-                    and abs(r.y0 - rect.y0) < 3 * rect.height]
+            size = min(rect.width, rect.height)  # text height, sideways too
+            near = [t for t, r in found
+                    if "WINDOW" in t and abs(r.x0 - rect.x0) < 3 * size
+                    and abs(r.y0 - rect.y0) < 3 * size]
             if near:
                 sizes[(int(m.group(1)), int(m.group(2)))] += 1
         for (w, h), count in sorted(sizes.items()):

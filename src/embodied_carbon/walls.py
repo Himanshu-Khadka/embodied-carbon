@@ -20,7 +20,7 @@ from shapely.affinity import translate
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
-from embodied_carbon import wallnet
+from embodied_carbon import ocr, wallnet
 from embodied_carbon.concrete import PT_TO_MM, dimension_values_mm, view_scale
 from embodied_carbon.intake import find_sheet, floor_plans, view_page
 from embodied_carbon.openings import opening_takeoff
@@ -62,7 +62,9 @@ def wall_stroke(page):
     if lengths[WALL_STROKE] > 0:
         return WALL_STROKE
     total = sum(lengths.values())
-    heavy = [w for w, n in lengths.items() if w >= 0.5 and n > 0.10 * total]
+    # weights traced off a scan read about a tenth light (scans.py)
+    floor = 0.4 if ocr.from_scan(page) else 0.5
+    heavy = [w for w, n in lengths.items() if w >= floor and n > 0.10 * total]
     if not heavy:
         raise ValueError("no heavy wall lines found on the plan")
     return max(heavy)
@@ -243,7 +245,10 @@ def exterior_outline(page, mm_per_pt):
         opened = outline.buffer(-trim, join_style=2).buffer(trim, join_style=2)
         if not opened.is_empty:
             outline = max(getattr(opened, "geoms", [opened]), key=lambda g: g.area)
-    return outline.simplify(100 / mm_per_pt)
+    outline = outline.simplify(100 / mm_per_pt)
+    if outline.is_empty or not outline.area:
+        raise ValueError("no closed building outline found on the plan")
+    return outline
 
 
 def calibrate(page, outline, mm_per_pt):

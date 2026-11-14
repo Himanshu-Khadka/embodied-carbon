@@ -9,6 +9,8 @@ from functools import cache
 
 import pymupdf
 
+from embodied_carbon.fonts import TEXT_ONLY
+
 
 def title_block_words(page):
     """Return (rect, text) for each word in the bottom-right title block."""
@@ -112,7 +114,7 @@ def zone_lines(page):
     rotated pages included)."""
     width, height = page.rect.width, page.rect.height
     out = []
-    for block in page.get_text("dict")["blocks"]:
+    for block in page.get_text("dict", flags=TEXT_ONLY)["blocks"]:
         for line in block.get("lines", []):
             text = " ".join(s["text"] for s in line["spans"]).strip()
             if not text:
@@ -239,7 +241,7 @@ def page_with_heading(pdf_path, words):
     best = None
     doc = pymupdf.open(pdf_path)
     for index, page in enumerate(doc):
-        for block in page.get_text("dict")["blocks"]:
+        for block in page.get_text("dict", flags=TEXT_ONLY)["blocks"]:
             for line in block.get("lines", []):
                 text = " ".join(span["text"] for span in line["spans"]).strip().upper()
                 if text.startswith(words):
@@ -336,6 +338,8 @@ def view_page(doc, index, view, title):
     region = regions[views.index(names[0])]
     copy = pymupdf.open()
     copy.insert_pdf(doc, from_page=index, to_page=index)
+    # keep the "rebuilt from a scan" mark (scans.py) on the copy
+    copy.set_metadata({"keywords": (doc.metadata or {}).get("keywords", "")})
     part = copy[0]
     full = part.rect
     for strip in (
