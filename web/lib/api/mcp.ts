@@ -10,6 +10,7 @@ const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const METHOD = `Carbon Ledger reads a residential PDF drawing set and estimates embodied carbon, life cycle modules A1-A3 (cradle to gate), for the whole building, in kg CO2e.
 How: walls, roofs, slabs and openings are measured from the vector lines on the plans; assembly build-ups and schedules are read from the sheets; each material is multiplied by an EPD or industry-average factor. AI (Claude) is asked only where the drawing rules leave a gap and never measures.
 Every row says whether it was measured, inferred or assumed, and which sheet and page it came from. assumed_share is the part of the total resting on typical values. gaps lists what could not be read.
+Screw piles are split into types (by the pile schedule, or by the loads on the foundation plan in 50 kN bands). Each type has its own pipe, length and helices; sizes the drawings leave to the pile supplier are marked assumed and can be set with the piles input.
 Not counted: A4-A5 (transport, construction), B (use), C (end of life), D, operational energy, thin membranes and finishes.
 Typical results: published Canadian A1-A3 values for houses are about 100-300 kg CO2e per m2.
 Use the numbers as a design-stage estimate, not a certified LCA.`;
@@ -34,6 +35,12 @@ export const TOOLS = [
         profile: {
           type: "object",
           description: "Optional builder profile: the products this builder always uses where the drawings leave a choice.",
+        },
+        piles: {
+          type: "object",
+          description:
+            'Optional screw pile sizes, e.g. {"all": {"length_m": 7.5}, "P2": {"od_mm": 273.1, "wall_mm": 9.27, "helices": 2}}. ' +
+            "Keys: all or a pile type from a previous result (P1, P2...); sizes: od_mm, wall_mm, length_m, helices, helix_mm, helix_t_mm. These win over the drawings.",
         },
       },
       required: ["pdf_url"],
@@ -63,7 +70,7 @@ async function callTool(name: unknown, args: Record<string, unknown>, getPdf: Fe
   if (typeof args.pdf_url !== "string") return text("pdf_url is required: a public https link to the PDF drawing set.", true);
   try {
     const file = await getPdf(args.pdf_url);
-    const result = await estimate(file, { detail: detailOf(args.detail) === "rows" ? "rows" : "summary", profile: args.profile });
+    const result = await estimate(file, { detail: detailOf(args.detail) === "rows" ? "rows" : "summary", profile: args.profile, piles: args.piles });
     return { ...text(JSON.stringify(result)), structuredContent: result };
   } catch (e) {
     return text(e instanceof PdfError ? e.message : "something went wrong reading this set", true);

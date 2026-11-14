@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pymupdf
 
-from embodied_carbon import ocr
+from embodied_carbon import ocr, piles
 from embodied_carbon.assemblies import read_assemblies
 from embodied_carbon.concrete import concrete_takeoff
 from embodied_carbon.intake import find_sheet, floor_plans, index_sheets
@@ -863,30 +863,40 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "factor_key": mix["mix"],
             }
         )
-    for material, kg in steel["totals"].items() if steel else []:
-        is_rebar = material == "rebar"
-        pile_status, pile_note = pile_row(material, steel.get("pile"))
-        rows.append(
-            {
-                "category": "Rebar" if is_rebar else "Screw piles",
-                "assembly": "S201/S401",
-                "item": "reinforcing bars"
-                if is_rebar
-                else f"pile {material.replace('_', ' ')}",
-                "qty": kg,
-                "unit": "kg",
-                "material": material,
-                "kgco2e": steel["carbon"][material],
-                "status": "inferred" if is_rebar else pile_status,
-                "sheets": ", ".join(
-                    n for n in (refs["foundation"], refs["notes"], refs["specs"]) if n
-                ),
-                "note": "" if is_rebar else pile_note,
-                "factor": source(steel["factors"][material]),
-                "factor_key": material,
-            }
-        )
+    if steel and "rebar" in steel["totals"]:
+        rows.append(steel_row(steel, refs, "Rebar", "reinforcing bars", "rebar",
+                              steel["totals"]["rebar"], "inferred", ""))
+    for line in steel["piles"] if steel else []:
+        t = line.get("type")
+        if t:
+            item = f"pile shafts + helices, {t['id']} ({t['label']}, {t['count']} piles)"
+            pile_status, note = piles.status_of(t), piles.describe(t)
+        else:
+            item = "pile cap plates + studs"
+            pile_status, note = pile_row("steel_plate", None)
+        row = steel_row(steel, refs, "Screw piles", item, line["material"], line["kg"], pile_status, note)
+        if t:
+            row["pile_type"] = t["id"]
+        rows.append(row)
     return rows
+
+
+def steel_row(steel, refs, category, item, material, kg, status, note):
+    factor = steel["factors"][material]
+    return {
+        "category": category,
+        "assembly": "S201/S401",
+        "item": item,
+        "qty": kg,
+        "unit": "kg",
+        "material": material,
+        "kgco2e": kg / 1000 * float(factor["gwp_kgco2e_per_tonne"]),
+        "status": status,
+        "sheets": ", ".join(n for n in (refs["foundation"], refs["notes"], refs["specs"]) if n),
+        "note": note,
+        "factor": f"{factor['source']}, {factor['epd_id']}, valid to {factor['valid_until']}",
+        "factor_key": material,
+    }
 
 
 def pile_row(material, pile):
@@ -1397,6 +1407,7 @@ def envelope_takeoff(pdf_path, engine="rules"):
         "concrete_kg": concrete_kg,
         "steel": steel["carbon"] if steel else {},
         "pile": steel["pile"] if steel else None,
+        "pile_types": steel["pile_types"] if steel else [],
         "api": ai["usage"] if ai else None,
         "ai_reason": ai_reason,
     }
@@ -1456,8 +1467,8 @@ if __name__ == "__main__":
     print(f"{'Concrete (Phase 1)':<34}{r['concrete_kg']:>9.0f}")
     steel = r["steel"]
     print(f"{'Rebar':<34}{steel.get('rebar', 0):>9.0f}")
-    piles = steel.get("steel_pipe", 0) + steel.get("steel_plate", 0)
-    print(f"{'Screw piles (length assumed)':<34}{piles:>9.0f}")
+    pile_kg = steel.get("steel_pipe", 0) + steel.get("steel_plate", 0)
+    print(f"{'Screw piles':<34}{pile_kg:>9.0f}")
     total = r["total_kg"]
     print(f"{'Total so far, A1-A3':<34}{total:>9.0f} kgCO2e")
     picked = sum(kg for m, (_, kg, _) in totals.items() if m in PICKED)

@@ -458,3 +458,11 @@ button.tip { cursor: pointer; text-decoration: none; }
 .api-table td { padding: 9px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .api-table td.code { white-space: nowrap; width: 1%; }
 a.wordmark { color: inherit; text-decoration: none; }
+
+/* screw pile types */
+.piles td.num input.inline { width: 56px; }
+.piles td.num select.inline { width: auto; }
+.piles td.num input.inline.short { width: 32px; }
+.piles td.num { text-align: right; }
+.piles td.pile-assumed .inline { color: var(--warn); }
+.pile-foot { margin-top: 8px; }

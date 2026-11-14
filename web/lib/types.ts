@@ -22,6 +22,28 @@ export interface BoqRow {
   pages?: number[]; // 1-based PDF pages the quantity was read from
   by?: "rules" | "ai"; // "ai" when Claude filled a gap the drawing rules left
   source?: string; // how the quantity was got, e.g. "1.42 pt wall lines on A101"
+  pile_type?: string; // screw pile rows: the type in Report.piles
+}
+
+/** Sizes of one screw pile. */
+export interface PileSizes {
+  od_mm: number; // shaft pipe outside diameter
+  wall_mm: number;
+  length_m: number;
+  helices: number;
+  helix_mm: number;
+  helix_t_mm: number;
+}
+
+/** One screw pile type (engine piles.py): its sizes and where each came from. */
+export interface PileType extends PileSizes {
+  id: string; // P1, P2 ... (or the schedule's tag)
+  label: string; // "Pf 51-100 kN" or "P1 (pile schedule)"
+  count: number;
+  load_kN: number | null;
+  kg_each: number; // steel in one pile
+  from: Partial<Record<keyof PileSizes, string>>; // "page 12", "drawings", "profile", "entered" or "assumed"
+  row: number | null; // its BoQ row
 }
 
 export interface Swap {
@@ -85,6 +107,7 @@ export interface Report {
   gaps: Gap[];
   pile_length_m: number;
   pile_length_page?: number | null;
+  piles?: PileType[]; // engine version 19 on
   area_source: string;
   sheets: { sheet_no: string; title: string; page: number }[];
   categories: Record<string, number>;
