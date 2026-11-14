@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fmt, signed } from "@/lib/format";
-import { tidy } from "@/lib/text";
+import { arrows, tidy } from "@/lib/text";
 import type { ActiveSwaps, PlanWall, Report } from "@/lib/types";
 import { choices, floorName, groupLength, type Picks, type WallEdits, type WallGroup, wallGroups } from "@/lib/walls";
 import { kgPer, shownUnit, swapPerUnit, toShown } from "@/lib/units";
@@ -646,7 +646,7 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
                       checked={p.active[s.group] === s.id}
                       onChange={(e) => p.onSwap(s.group, e.target.checked ? s.id : undefined)}
                     />{" "}
-                    {s.label}
+                    {arrows(s.label)}
                     {u && (
                       <span className="muted small block num">
                         {fmt(u.before, 1)} → {fmt(u.after, 1)} kgCO₂e per {u.unit}

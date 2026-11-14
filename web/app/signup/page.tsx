@@ -17,8 +17,7 @@ export default function Signup() {
 
   return (
     <AuthShell>
-      <form className="start login" onSubmit={onSubmit}>
-        <p className="eyebrow">Embodied carbon report</p>
+      <form className="auth-card" onSubmit={onSubmit}>
         <h1>Create an account</h1>
         <label>
           Name
@@ -34,7 +33,7 @@ export default function Signup() {
           <span className="hint">10 characters or more.</span>
         </label>
         <ErrorLine text={error} />
-        <button className="btn" disabled={busy}>
+        <button className="btn primary wide" disabled={busy}>
           {busy ? "Creating…" : "Create account"}
         </button>
         <p className="auth-links">

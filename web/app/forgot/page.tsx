@@ -15,8 +15,7 @@ export default function Forgot() {
 
   return (
     <AuthShell>
-      <form className="start login" onSubmit={onSubmit}>
-        <p className="eyebrow">Embodied carbon report</p>
+      <form className="auth-card" onSubmit={onSubmit}>
         <h1>Reset password</h1>
         {sent ? (
           <p className="lead">If that email has an account, a link is on its way. It works for one hour.</p>
@@ -27,7 +26,7 @@ export default function Forgot() {
               <input name="email" type="email" autoComplete="email" required autoFocus />
             </label>
             <ErrorLine text={error} />
-            <button className="btn" disabled={busy}>
+            <button className="btn primary wide" disabled={busy}>
               {busy ? "Sending…" : "Send link"}
             </button>
           </>

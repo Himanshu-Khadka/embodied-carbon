@@ -6,6 +6,7 @@ import { Loading } from "@/components/Loading";
 import { type SavedProject, type Stage, Start } from "@/components/Start";
 import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
+import { TopBar } from "@/components/TopBar";
 
 const MAX_BYTES = 150 * 1024 * 1024;
 
@@ -15,7 +16,8 @@ export default function Home() {
   const [report, setReport] = useState<Report | null>(null);
   const [loads, setLoads] = useState(0); // new key per load resets edits
   const picker = useRef<HTMLInputElement>(null);
-  const [user, setUser] = useState<string | null>(null);
+  const [user, setUser] = useState<string | null | undefined>(undefined);
+  const [accounts, setAccounts] = useState(false); // saved projects exist only with accounts
   const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const loadProjects = () =>
@@ -27,7 +29,10 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
-      .then((d) => setUser(d.mode === "open" ? null : (d.user?.name ?? null)))
+      .then((d) => {
+        setUser(d.mode === "open" ? null : (d.user?.name ?? null));
+        setAccounts(d.mode === "accounts");
+      })
       .catch(() => setUser(null));
     loadProjects();
     fetch("/api/account/prefs")
@@ -100,14 +105,10 @@ export default function Home() {
 
   return (
     <>
-      <div className="topbar">
-        <span className="wordmark">
-          Carbon Ledger
-        </span>
+      <TopBar place="reports" user={user}>
         {report && <span className="file" title={report.name}>{report.name}</span>}
-        <span className="spacer" />
         {samples.length > 0 && (
-          <select aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
+          <select className="field sm" aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
             <option value="">Samples</option>
             {samples.map((n) => (
               <option key={n}>{n}</option>
@@ -128,7 +129,7 @@ export default function Home() {
                 if (f) analyze(f);
               }}
             />
-            <button className="btn quiet tip tip-below" data-tip="The whole report as a PDF, every row with its sheet and page." onClick={() => printReport(report.name)}>
+            <button className="btn tip tip-below" data-tip="The whole report as a PDF, every row with its sheet and page." onClick={() => printReport(report.name)}>
               Download PDF
             </button>
             <button className="btn tip tip-below" data-tip="Read another drawing set. Edits on this one are lost." onClick={() => picker.current?.click()}>
@@ -136,29 +137,14 @@ export default function Home() {
             </button>
           </>
         )}
-        <a className="link" href="/developers">API</a>
-        {user && (
-          <a className="link" href="/settings">
-            Settings
-          </a>
-        )}
-        {user && (
-          <button
-            className="link"
-            title={`Signed in as ${user}`}
-            onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(() => window.location.assign("/login"))}
-          >
-            Sign out
-          </button>
-        )}
-      </div>
+      </TopBar>
       <main>
         {report ? (
           <Results key={loads} report={report} jurisdiction={jurisdiction} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} />
         ) : (
-          <Start stage={stage} onFile={analyze} projects={projects} onOpen={openProject} onDelete={deleteProject} />
+          <Start stage={stage} onFile={analyze} accounts={accounts} projects={projects} onOpen={openProject} onDelete={deleteProject} />
         )}
       </main>
     </>

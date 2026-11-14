@@ -29,8 +29,7 @@ export default function Login() {
   const env = me?.mode === "env";
   return (
     <AuthShell>
-      <form className="start login" onSubmit={onSubmit}>
-        <p className="eyebrow">Embodied carbon report</p>
+      <form className="auth-card" onSubmit={onSubmit}>
         <h1>Sign in</h1>
         {me?.mode === "closed" && <p className="lead">Sign-in is not set up on this site yet.</p>}
         <label>
@@ -42,7 +41,7 @@ export default function Login() {
           <input name="password" type="password" autoComplete="current-password" required />
         </label>
         <ErrorLine text={error} />
-        <button className="btn" disabled={busy}>
+        <button className="btn primary wide" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
         <p className="auth-links">

@@ -2,19 +2,20 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Mark } from "@/components/TopBar";
 
 // Shared frame for the sign-in pages: wordmark, one short form, one error line.
 
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <>
-      <div className="topbar">
-        <Link className="wordmark" href="/">
-          Carbon Ledger
-        </Link>
-      </div>
-      <main>{children}</main>
-    </>
+    <main className="auth">
+      <Link className="brand" href="/">
+        <Mark size={24} />
+        <span>Carbon Ledger</span>
+      </Link>
+      {children}
+      <p className="auth-foot">Embodied carbon from residential drawing sets</p>
+    </main>
   );
 }
 

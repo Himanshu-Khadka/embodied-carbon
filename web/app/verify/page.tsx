@@ -13,8 +13,7 @@ export default function Verify() {
 
   return (
     <AuthShell>
-      <div className="start login">
-        <p className="eyebrow">Embodied carbon report</p>
+      <div className="auth-card">
         <h1>Email</h1>
         <p className="lead">{state === "checking" ? "Checking…" : state === "ok" ? "Email confirmed." : state}</p>
         <p className="auth-links">

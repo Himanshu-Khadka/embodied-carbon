@@ -1,15 +1,26 @@
 # Carbon Ledger design
 
-**Theme:** report sheet, modelled on the CMHC Building Performance Reports: white page on a grey desk,
-bold sans headings, label/value facts table, ruled tables, two donuts.
-**Palette:** ink on white (tokens in `app/globals.css`), light only. Desktop only.
-**Type:** Inter (400-700) with tabular numbers, as in the CMHC reports. System mono for sheet codes.
+**Theme:** report sheet, modelled on the CMHC Building Performance Reports: white page on a grey-green desk,
+bold sans headings, label/value facts, ruled tables, two donuts. Data first, copy short.
+**Brand:** dark green `--brand` #1E4D3A on white. The mark is a green ledger square (`components/TopBar.tsx`).
+Green is for the mark, the one primary action on a view, focus, selected states and the current place. Never a gradient.
+**Type:** IBM Plex Sans 400-700 (tabular numbers) and IBM Plex Mono for sheet codes and code. SIL Open Font License,
+bundled with @fontsource so the CSP keeps `font-src 'self'`. Scale: 12 / 13 / 14 body / 16 / 20 section / 28 form title / 36 page title.
+**Controls:** one button family (`.btn` secondary, `.btn.primary`, `.btn.quiet`, `.btn.danger`), 36 px high, 4 px radius.
+One input look (`.field`, and every input in `.auth-card` / `.set-form`): 36-40 px, focus = green border plus a soft green halo.
+**States:** errors are a red-tinted line with a red left rule; warnings (gaps) the same in amber; empty lists say what will
+appear there; loading shows the steps and the report's outline.
+**Flow:** sign in (one centred card) → Reports (upload panel, then saved projects; first visit shows what the report gives)
+→ loading steps → report. The app bar is the same on every signed-in page: Reports, API, then name, Settings, Sign out.
+Settings is one sheet with a section list on the left and one topic per row.
+**Palette:** tokens in `app/globals.css`, light only. Desktop only.
 **Chart colours:** building elements use a warm ramp (`--el-1..6`, as the CMHC embodied carbon donut does);
 material families use a blue ramp (`--mat-1..7`). Identity is never colour alone: every slice has a legend
 row with label and %, and the materials table names both.
 **Adjectives:** exact, traceable, plain.
 
 ## Rules
+- The report opens with a row of headline figures (total, intensity, share read from drawings, whole life), then the facts table.
 - No cards, no shadows inside the sheet; sections are split by a 2 px rule under the heading.
 - Hover a slice or legend row to preview, click to filter the materials table; the right donut follows the left.
 - One line of copy at most per section.
@@ -28,3 +39,4 @@ row with label and %, and the materials table names both.
 | 2026-11-13 | Drawing panel on ON Sixplex | Plan picture was cropped wrong on rotated sheets (outline ran off the image); 0.1 m wall stubs cluttered the plan; "+0%" product option read as a change | Clip in shown space; stubs under 250 mm not drawn (still counted); "same carbon" label |
 | 2026-11-14 | Screw pile types | Pipe select clipped to "219." in a 56 px cell; assumed sizes shown by colour only | Select sized to its text; a Sizes column names what is assumed |
 | 2026-10-29 | Report redo | User: "AI slop, too much text". Card dashboard, long copy, custom bar chart | Rebuilt as CMHC-style report sheet: facts table, two linked donuts, plain tables, copy cut to labels |
+| 2026-11-14 | Every screen, design pass | Brand green unused (orange accent); app bar floated and misaligned with the drawings panel; buttons and inputs differed per page; headline facts wrapped units onto new lines; donut legends collided with %; settings one long column; saved projects under marketing copy; no empty state | IBM Plex, green brand, shared app bar and controls, headline figure row, legends sized, settings sections, projects list with empty state |

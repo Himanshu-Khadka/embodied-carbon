@@ -1,7 +1,7 @@
 "use client";
 
 import { fmt, money, signed } from "@/lib/format";
-import { note, tidy } from "@/lib/text";
+import { arrows, note, tidy } from "@/lib/text";
 import type { StageLine } from "@/lib/carbon";
 import type { Report, Status } from "@/lib/types";
 import { Donut, type Slice } from "./Donut";
@@ -204,7 +204,7 @@ export function FinalReport(p: Props) {
             {p.swaps.length
               ? p.swaps.map((s, i) => (
                   <span key={i} className="fr-line">
-                    {s.label}: {s.saved >= 0 ? "lowers" : "raises"} carbon by {fmt(Math.abs(s.saved))} kgCO₂e
+                    {arrows(s.label)}: {s.saved >= 0 ? "lowers" : "raises"} carbon by {fmt(Math.abs(s.saved))} kgCO₂e
                     {s.cad != null ? `, material ${money(s.cad)}` : ", no price on file"} ({s.factor})
                   </span>
                 ))

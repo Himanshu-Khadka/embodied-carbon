@@ -17,8 +17,7 @@ export default function Reset() {
 
   return (
     <AuthShell>
-      <form className="start login" onSubmit={onSubmit}>
-        <p className="eyebrow">Embodied carbon report</p>
+      <form className="auth-card" onSubmit={onSubmit}>
         <h1>New password</h1>
         {done ? (
           <p className="lead">Password changed. Every device was signed out.</p>
@@ -34,7 +33,7 @@ export default function Reset() {
               <input name="again" type="password" autoComplete="new-password" required />
             </label>
             <ErrorLine text={error} />
-            <button className="btn" disabled={busy}>
+            <button className="btn primary wide" disabled={busy}>
               {busy ? "Saving…" : "Set password"}
             </button>
           </>

@@ -31,7 +31,7 @@ export function Loading({ stage }: { stage: Stage }) {
 
   return (
     <div className="loading" aria-live="polite" aria-busy="true">
-      <p className="eyebrow">Embodied carbon report</p>
+      <p className="eyebrow">Reading drawing set</p>
       <h1>{stage.file.replace(/\.pdf$/i, "").replace(/_/g, " ")}</h1>
 
       <ol className="load-steps">

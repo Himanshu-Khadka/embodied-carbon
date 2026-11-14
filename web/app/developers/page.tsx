@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { TopBar } from "@/components/TopBar";
 
 // API page: make a key, then copy one of the setups below.
 
@@ -47,14 +48,9 @@ export default function Developers() {
 
   return (
     <>
-      <div className="topbar">
-        <Link className="wordmark" href="/">Carbon Ledger</Link>
-        <span className="spacer" />
-        <Link className="link" href="/">Back to report</Link>
-      </div>
+      <TopBar place="api" />
       <main>
         <div className="sheet api">
-          <p className="eyebrow">API</p>
           <h1>Use Carbon Ledger from other tools</h1>
 
           <h2>Key</h2>
@@ -65,7 +61,7 @@ export default function Developers() {
             </>
           ) : (
             <p>
-              <button className="btn" onClick={create} disabled={enabled === false}>Create key</button>
+              <button className="btn primary" onClick={create} disabled={enabled === false}>Create key</button>
               {enabled === false && <span className="api-note"> The API is off: set API_KEY_SECRET on the host.</span>}
             </p>
           )}

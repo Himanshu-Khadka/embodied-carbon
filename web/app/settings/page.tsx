@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ErrorLine, postJson } from "@/components/AuthForm";
 import { JURISDICTIONS } from "@/lib/prefs";
+import { TopBar } from "@/components/TopBar";
 
 // Settings: one report sheet, one section per topic, each with its own save.
 
@@ -90,24 +91,25 @@ export default function Settings() {
 
   return (
     <>
-      <div className="topbar">
-        <Link className="wordmark" href="/">
-          Carbon Ledger
-        </Link>
-        <span className="spacer" />
-        <Link className="link" href="/">
-          Back to report
-        </Link>
-      </div>
+      <TopBar place="settings" />
       <main>
         <div className="sheet settings">
-          <p className="eyebrow">Account</p>
           <h1>Settings</h1>
           {unavailable && <p className="lead">{unavailable}</p>}
+          <div className="set-layout">
+          {user && (
+            <nav className="set-nav" aria-label="Settings sections">
+              {SECTIONS.map(([id, label]) => (
+                <a key={id} href={`#${id}`}>
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
 
           {user && (
-            <>
-              <h2>Profile</h2>
+            <div className="set-main">
+              <Section id="profile" title="Profile" note="Your name and sign-in email.">
               <form
                 className="set-form"
                 onSubmit={(e) => {
@@ -158,7 +160,9 @@ export default function Settings() {
                 <Row action={profile} label="Save profile" />
               </form>
 
-              <h2>Password</h2>
+              </Section>
+
+              <Section id="password" title="Password" note="Changing it signs out your other devices.">
               <form
                 className="set-form"
                 onSubmit={(e) => {
@@ -190,7 +194,9 @@ export default function Settings() {
                 <Row action={password} label="Change password" />
               </form>
 
-              <h2>Report defaults</h2>
+              </Section>
+
+              <Section id="defaults" title="Report defaults" note="Filled in on every new report. The drawings win where they give a value.">
               <form
                 className="set-form"
                 onSubmit={(e) => {
@@ -225,7 +231,9 @@ export default function Settings() {
                 <Row action={defaults} label="Save defaults" />
               </form>
 
-              <h2>API keys</h2>
+              </Section>
+
+              <Section id="keys" title="API keys" note="For scripts, spreadsheets and AI tools.">
               {newKey && (
                 <div className="set-newkey">
                   <code>{newKey}</code>
@@ -296,7 +304,9 @@ export default function Settings() {
                 How to use a key: <Link className="link" href="/developers">API</Link>.
               </p>
 
-              <h2>Signed-in devices</h2>
+              </Section>
+
+              <Section id="devices" title="Signed-in devices" note="Browsers that are signed in to this account.">
               <table className="set-table">
                 <tbody>
                   {sessions.map((s, i) => (
@@ -324,10 +334,12 @@ export default function Settings() {
                 </div>
               )}
 
-              <h2>Delete account</h2>
+              </Section>
+
+              <Section id="delete" title="Delete account" note="Removes the account, its keys and saved projects.">
               {!confirmDelete ? (
                 <div className="set-form">
-                  <p className="api-note">Removes the account, its keys and saved projects. This cannot be undone.</p>
+                  <p className="api-note">This cannot be undone.</p>
                   <div className="set-row">
                     <button className="btn danger" onClick={() => setConfirmDelete(true)}>
                       Delete account
@@ -363,11 +375,35 @@ export default function Settings() {
                   <ErrorLine text={del.error} />
                 </form>
               )}
-            </>
+              </Section>
+            </div>
           )}
+          </div>
         </div>
       </main>
     </>
+  );
+}
+
+const SECTIONS: [string, string][] = [
+  ["profile", "Profile"],
+  ["password", "Password"],
+  ["defaults", "Report defaults"],
+  ["keys", "API keys"],
+  ["devices", "Devices"],
+  ["delete", "Delete account"],
+];
+
+/** One settings topic: title and one line on the left, its form on the right. */
+function Section({ id, title, note, children }: { id: string; title: string; note: string; children: React.ReactNode }) {
+  return (
+    <section className="set-section" id={id}>
+      <div className="set-head">
+        <h2>{title}</h2>
+        <p>{note}</p>
+      </div>
+      <div className="set-body">{children}</div>
+    </section>
   );
 }
 
@@ -375,7 +411,7 @@ function Row({ action, label, onClick }: { action: ReturnType<typeof useAction>;
   return (
     <>
       <div className="set-row">
-        <button className="btn" disabled={action.busy} type={onClick ? "button" : "submit"} onClick={onClick}>
+        <button className={onClick ? "btn" : "btn primary"} disabled={action.busy} type={onClick ? "button" : "submit"} onClick={onClick}>
           {label}
         </button>
         {action.note && !action.error && <span className="set-note">{action.note}</span>}

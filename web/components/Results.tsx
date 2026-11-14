@@ -7,7 +7,7 @@ import { FAMILIES, familyColor, familyOf } from "@/lib/families";
 import { floorOf, floorStops, WHOLE } from "@/lib/floors";
 import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt, money, signed } from "@/lib/format";
-import { note, tidy } from "@/lib/text";
+import { arrows, note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, PileSizes, Report } from "@/lib/types";
 import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
 import { swapPerUnit } from "@/lib/units";
@@ -290,33 +290,56 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       <p className="eyebrow">Embodied carbon report</p>
       <h1>{name}</h1>
 
-      <div className="head" ref={headRef}>
+      <div ref={headRef}>
+      <dl className="kpis">
+        <div className="kpi">
+          <dt className="tip" data-tip="Total A1–A3 carbon of all materials, with your edits and swaps.">Embodied carbon</dt>
+          <dd className="kpi-value">
+            <b className={flash} key={Math.round(s.total)}>{fmt(s.total)}</b> <span className="unit">kgCO₂e</span>
+          </dd>
+          <dd className="kpi-sub">
+            {R.range && R.range.high_kg - R.range.low_kg >= 1 ? (
+              <span className="tip" data-tip={`Where the drawings leave the product open, the total with the lowest and highest product we have an EPD for. Low: ${[...new Set(R.range.lines.map((x) => x.low[0]))].join(", ")}. High: ${[...new Set(R.range.lines.map((x) => x.high[0]))].join(", ")}. Before your edits and swaps.`}>
+                Range {fmt(R.range.low_kg)} to {fmt(R.range.high_kg)}
+              </span>
+            ) : (
+              `${R.module}, cradle to gate`
+            )}
+          </dd>
+        </div>
+        <div className="kpi">
+          <dt className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
+          <dd className="kpi-value">
+            <b className={flash} key={area ? Math.round(s.total / area) : 0}>{area ? fmt(s.total / area) : "–"}</b> <span className="unit">kgCO₂e/m²</span>
+          </dd>
+          <dd className="kpi-sub">over {area ? fmt(area) : "–"} m² of floor</dd>
+        </div>
+        <div className="kpi">
+          <dt className="tip" data-tip="Share of the carbon from quantities measured or read on the drawings; the rest is assumed.">Read from drawings</dt>
+          <dd className="kpi-value">
+            <b className="num">{fmt(100 - pct(s.byStatus.assumed))}</b> <span className="unit">%</span>
+          </dd>
+          <dd className="kpi-sub">
+            <span className="meter" aria-hidden>
+              <i style={{ width: `${100 - pct(s.byStatus.assumed)}%` }} />
+            </span>
+            {fmt(pct(s.byStatus.assumed))}% assumed
+          </dd>
+        </div>
+        {wholeLife != null && (
+          <div className="kpi">
+            <dt className="tip" data-tip="A1–A3 plus the later stages ticked in the life cycle table: transport to site, construction, replacements and end of life, at published default rates. Module D not counted.">
+              {allStages ? "Whole life" : "Ticked stages"}
+            </dt>
+            <dd className="kpi-value">
+              <b className={flash} key={`w${Math.round(wholeLife)}`}>{fmt(wholeLife)}</b> <span className="unit">kgCO₂e</span>
+            </dd>
+            <dd className="kpi-sub">{allStages ? "A1–C4, default rates" : `${onStages.length} of ${stages!.length} stages`}</dd>
+          </div>
+        )}
+      </dl>
+      <div className={`head${panel ? " no-thumb" : ""}`}>
         <dl className="facts">
-          <div>
-            <dt className="tip" data-tip="Total A1–A3 carbon of all materials, with your edits and swaps.">Embodied carbon</dt>
-            <dd>
-              <b className={flash} key={Math.round(s.total)}>{fmt(s.total)}</b> kgCO₂e
-            </dd>
-          </div>
-          {R.range && R.range.high_kg - R.range.low_kg >= 1 && (
-            <div>
-              <dt
-                className="tip"
-                data-tip={`Where the drawings leave the product open, the total with the lowest and highest product we have an EPD for. Low: ${[...new Set(R.range.lines.map((x) => x.low[0]))].join(", ")}. High: ${[...new Set(R.range.lines.map((x) => x.high[0]))].join(", ")}. Before your edits and swaps.`}
-              >
-                Range
-              </dt>
-              <dd>
-                <b className="num">{fmt(R.range.low_kg)}</b> to <b className="num">{fmt(R.range.high_kg)}</b> kgCO₂e
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
-            <dd>
-              <b className={flash} key={area ? Math.round(s.total / area) : 0}>{area ? fmt(s.total / area) : "–"}</b> kgCO₂e/m²
-            </dd>
-          </div>
           <div>
             <dt className="tip" data-tip="Floor area read from the drawings. Type a number to override it.">Floor area</dt>
             <dd>
@@ -339,24 +362,6 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           <div>
             <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing. The headline numbers are A1–A3.">Life cycle stages</dt>
             <dd>{R.module}</dd>
-          </div>
-          {wholeLife != null && (
-            <div>
-              <dt className="tip" data-tip="A1–A3 plus the later stages ticked in the life cycle table: transport to site, construction, replacements and end of life, at published default rates. Module D not counted.">
-                {allStages ? "Whole life" : "Ticked stages"}
-              </dt>
-              <dd>
-                <b className={flash} key={`w${Math.round(wholeLife)}`}>{fmt(wholeLife)}</b> kgCO₂e
-                <span className="muted"> · {allStages ? "A1–C4" : `${onStages.length} of ${stages!.length} stages`}</span>
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt className="tip" data-tip="Share of the carbon from quantities measured or read on the drawings; the rest is assumed.">Read from drawings</dt>
-            <dd>
-              <b className="num">{fmt(100 - pct(s.byStatus.assumed))}%</b>
-              <span className="muted"> · {fmt(pct(s.byStatus.assumed))}% assumed</span>
-            </dd>
           </div>
           {anySwap && (
             <div>
@@ -401,11 +406,12 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
             </dd>
           </div>
         </dl>
-        {R.plans[0] && (
+        {R.plans[0] && !panel && (
           <button className="thumb-open" onClick={() => setPanel(true)} aria-label="Open the drawings" disabled={panel}>
             <PlanThumb plan={R.plans[0]} />
           </button>
         )}
+      </div>
       </div>
 
       {R.gaps.length > 0 && (
@@ -524,7 +530,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
                   </td>
                   <td>
                     <span className="tip" data-tip={[sw.note, `EPD: ${sw.factor}`].filter(Boolean).join(" · ")}>
-                      {sw.label}
+                      {arrows(sw.label)}
                     </span>
                   </td>
                   <td className="num nowrap small">
@@ -657,7 +663,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       </section>
       <div className="finish no-print">
         <span className="muted">Quantities and swaps look right?</span>
-        <button className="btn tip" data-tip="Two-page summary PDF with your edits and swaps." onClick={finalReport}>
+        <button className="btn primary tip" data-tip="Two-page summary PDF with your edits and swaps." onClick={finalReport}>
           Generate final report
         </button>
       </div>
