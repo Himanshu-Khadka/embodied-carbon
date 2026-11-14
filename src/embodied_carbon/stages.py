@@ -45,7 +45,9 @@ def row_stages(row, materials, defaults):
     m = materials.get(row["material"])
     if not m or m["unit"] != row["unit"] or not row["qty"]:
         return None
-    d = lambda k: float(defaults[k]["value"])
+    def d(k):
+        return float(defaults[k]["value"])
+
     mass = float(m["kg_per_unit"])  # kg per unit of quantity
     truck = d("truck") / 1000  # kgCO2e per kg-km
     a13 = a13_per_unit(row)
@@ -85,7 +87,9 @@ def life_cycle(boq, floor_area_m2, folder=FACTORS_DIR):
     """Adds "stages" (per unit) to each BoQ row and returns the report's
     stage summary: kgCO2e per module, the rates used and their sources."""
     materials, defaults = load(folder)
-    d = lambda k: float(defaults[k]["value"])
+    def d(k):
+        return float(defaults[k]["value"])
+
     totals = {k: 0.0 for k in MODULES}
     a13 = 0.0
     missing = []
