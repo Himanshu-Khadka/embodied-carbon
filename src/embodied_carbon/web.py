@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from embodied_carbon.ranges import apply_profile
+from embodied_carbon.ranges import apply_pile_sizes, apply_profile
 from embodied_carbon.report import VERSION, report
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,14 +72,21 @@ def samples():
 ENGINES = ("hybrid", "rules", "api")  # api = old name for hybrid
 
 
-def with_profile(data, profile):
-    """profile: a builder spec profile as JSON (see ranges.apply_profile)."""
-    if not profile:
-        return data
-    try:
-        return apply_profile(data, json.loads(profile))
-    except (ValueError, AttributeError) as e:
-        raise HTTPException(400, f"builder profile: {e}") from e
+def with_profile(data, profile, piles=""):
+    """profile: a builder spec profile as JSON (see ranges.apply_profile).
+    piles: pile sizes the user entered, as JSON {"all": {...}, "P1": {...}}
+    (see ranges.apply_pile_sizes); these win over the profile and drawings."""
+    if profile:
+        try:
+            data = apply_profile(data, json.loads(profile))
+        except (ValueError, AttributeError, TypeError) as e:
+            raise HTTPException(400, f"builder profile: {e}") from e
+    if piles:
+        try:
+            data = apply_pile_sizes(data, json.loads(piles))
+        except (ValueError, AttributeError, TypeError) as e:
+            raise HTTPException(400, f"pile sizes: {e}") from e
+    return data
 
 
 def check_engine(engine):
@@ -88,16 +95,16 @@ def check_engine(engine):
 
 
 @app.get("/api/samples/{name}")
-def sample(name: str, engine: str = "hybrid", profile: str = ""):
+def sample(name: str, engine: str = "hybrid", profile: str = "", piles: str = ""):
     check_engine(engine)
     path = sample_sets().get(name)
     if path is None:  # only files we listed, never a path from the browser
         raise HTTPException(404, f"no drawing set called {name}")
-    return with_profile(report(path, engine=engine), profile)
+    return with_profile(report(path, engine=engine), profile, piles)
 
 
 @app.post("/api/takeoff")
-def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = ""):
+def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = "", piles: str = ""):
     """engine=hybrid (default): vector rules (+ wall model if installed),
     then Claude reads only what the rules couldn't (needs ANTHROPIC_API_KEY;
     without it, plain rules). engine=rules: never call Claude."""
@@ -113,4 +120,4 @@ def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = ""):
             raise HTTPException(
                 422, f"could not read this drawing set: {type(e).__name__}: {e}"
             ) from e
-    return with_profile(data, profile)
+    return with_profile(data, profile, piles)

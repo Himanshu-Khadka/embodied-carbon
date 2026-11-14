@@ -17,12 +17,13 @@ import pymupdf
 from embodied_carbon.envelope import envelope_takeoff
 from embodied_carbon.floors import split_by_floor, storey_name
 from embodied_carbon.fonts import readable
+from embodied_carbon.piles import SIZES
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.ranges import carbon_range
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 18  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 19  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -208,6 +209,8 @@ def build_report(pdf_path, engine="hybrid"):
         "pile_length_m": (r.get("pile") or {}).get("length_m", PILE_LENGTH_M),
         # page the pile length was read from; None = not on the drawings
         "pile_length_page": (r.get("pile") or {}).get("length_page"),
+        # pile types, each with its sizes and where they came from (piles.py)
+        "piles": pile_list(r.get("pile_types") or [], boq),
         "area_source": "measured to outside face"
         if r["walls"]
         else "read from drawing text",  # default; the app lets the user change it
@@ -227,6 +230,13 @@ def build_report(pdf_path, engine="hybrid"):
     # low/high over the products the drawings leave open (ranges.py)
     data["range"] = carbon_range(data)
     return data
+
+
+def pile_list(types, boq):
+    """Pile types for the report, each pointing at its BoQ row."""
+    rows = {row.get("pile_type"): i for i, row in enumerate(boq) if row.get("pile_type")}
+    keep = ("id", "label", "count", "load_kN", *SIZES, "kg_each", "from")
+    return [{k: t[k] for k in keep} | {"row": rows.get(t["id"])} for t in types]
 
 
 def report(pdf_path, use_cache=True, engine="hybrid"):

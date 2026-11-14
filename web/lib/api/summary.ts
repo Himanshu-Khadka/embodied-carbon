@@ -4,6 +4,7 @@ import type { Report } from "@/lib/types";
 // plan pictures, walls) is large; ask for it with detail=full.
 
 const r0 = (n: number) => Math.round(n);
+const PILE_NAMES = { od_mm: "pipe", length_m: "length", helices: "helices", helix_mm: "helix" } as const;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export interface Summary {
@@ -17,6 +18,11 @@ export interface Summary {
   by_element: Record<string, number>;
   by_floor: Record<string, number> | null;
   top_materials: { material: string; kgco2e: number; share: number }[];
+  screw_piles: {
+    type: string; label: string; count: number; load_kN: number | null;
+    pipe_mm: string; length_m: number; helices: number; helix_mm: number;
+    steel_kg_each: number; kgco2e: number | null; assumed: string[];
+  }[];
   gaps: { missing: string; reason: string; action?: string }[];
   not_counted: string[];
   read_by: string;
@@ -62,6 +68,19 @@ export function summarize(r: Report): Summary {
     by_element: round(r.categories ?? {}),
     by_floor: r.by_floor ? round(r.by_floor) : null,
     top_materials: top,
+    screw_piles: (r.piles ?? []).map((t) => ({
+      type: t.id,
+      label: t.label,
+      count: t.count,
+      load_kN: t.load_kN,
+      pipe_mm: `${t.od_mm} x ${t.wall_mm}`,
+      length_m: t.length_m,
+      helices: t.helices,
+      helix_mm: t.helix_mm,
+      steel_kg_each: r2(t.kg_each),
+      kgco2e: t.row != null && r.boq[t.row] ? r0(r.boq[t.row].kgco2e) : null,
+      assumed: (Object.keys(PILE_NAMES) as (keyof typeof PILE_NAMES)[]).filter((k) => (t.from[k] ?? "assumed") === "assumed").map((k) => PILE_NAMES[k]),
+    })),
     gaps: (r.gaps ?? []).map((g) => ({ missing: g.lost, reason: g.reason, ...(g.action ? { action: g.action } : {}) })),
     not_counted: r.not_counted ?? [],
     read_by: r.engine === "hybrid" ? "drawing rules, AI filled gaps" : "drawing rules",

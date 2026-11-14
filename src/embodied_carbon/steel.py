@@ -21,6 +21,7 @@ from embodied_carbon.concrete import (
     view_scale,
 )
 from embodied_carbon.intake import find_sheet
+from embodied_carbon.piles import apply_sizes, describe, pile_types
 from embodied_carbon.specs import pile_specs
 
 FACTORS_CSV = Path(__file__).resolve().parents[2] / "data/factors/steel.csv"
@@ -190,18 +191,23 @@ def rebar_takeoff(doc, pdf_path, notes):
     return lines
 
 
-def pile_takeoff(doc, pdf_path, notes, pile_length, helix_mm):
-    s201 = " ".join(doc[find_foundation_plan(pdf_path)].get_text().split())
+def pile_takeoff(doc, pdf_path, notes, found, sizes=None):
+    """Pile steel by type (piles.py): one line per type for shafts and
+    helices, one for all cap plates and studs. found: pile_sizes() (length
+    and helix read from the notes or given); sizes: per-type changes,
+    {"all": {...}, "P1": {...}}."""
+    plan_index = find_foundation_plan(pdf_path)
+    s201 = " ".join(doc[plan_index].get_text().split())
     s101 = text_of(doc, pdf_path, "TYPICAL NOTES")
     s105 = text_of(doc, pdf_path, "STRUCTURAL SPECIFICATIONS")
     s401 = text_of(doc, pdf_path, "TYPICAL FOUNDATION SECTIONS")
 
-    count = len(re.findall(r"Pf = \d+\s*kN", s201))
     (min_dia,) = need(r"MINIMUM PILE SHAFT DIAMETER OF (\d+)mm", s101, "pile diameter")
     table = re.search(r"MIN\. WALL THICK \(mm\) ((?:\d+\.\d+ )+)", s105)
-    values = [float(v) for v in table.group(1).split()]
-    pipes = list(zip(values[::2], values[1::2]))  # (diameter, wall) pairs
-    dia, wall = min((p for p in pipes if p[0] >= min_dia), key=lambda p: p[0])
+    pipes = None
+    if table:
+        values = [float(v) for v in table.group(1).split()]
+        pipes = list(zip(values[::2], values[1::2]))  # (diameter, wall) pairs
     (helix_t,) = need(
         r"MINIMUM THICKNESS OF \d+/\d+\" \((\d+\.?\d*)mm\)", s105, "helix"
     )
@@ -209,33 +215,56 @@ def pile_takeoff(doc, pdf_path, notes, pile_length, helix_mm):
         r"(\d+)x(\d+)x(\d+)mm THICK STEEL CAP PLATE", s401, "cap plate"
     )
     studs, stud_d, stud_l = need(r"(\d+)-Ø(\d+)mm N\. STUDS x (\d+)mm", s401, "studs")
-    notes.append(f"S201: {count} screw piles (counted from pile loads)")
-    notes.append(f"S101/S105: shaft >= {min_dia} mm -> {dia} x {wall} mm pipe")
+    schedule_page, schedule_text = None, ""
+    for i, page in enumerate(doc):
+        text = " ".join(page.get_text().split())
+        if "PILE SCHEDULE" in text:
+            schedule_page, schedule_text = i + 1, text
+            break
+    s105_page = find_sheet(pdf_path, "STRUCTURAL SPECIFICATIONS", "S")[0] + 1
+    read = {
+        "length": (found["length_m"], found["length_page"]),
+        "helix": (found["helix_mm"], found["helix_page"]),
+        "helix_t": (helix_t, s105_page),
+    }
+    read = {k: v for k, v in read.items() if v[1] not in (None, "given")}
+    types = pile_types(s201, read, schedule_page, schedule_text, pipes, min_dia)
+    given = {"all": {}}
+    if found["length_page"] == "given":
+        given["all"]["length_m"] = found["length_m"]
+    if found["helix_page"] == "given":
+        given["all"]["helix_mm"] = found["helix_mm"]
+    types = apply_sizes(types, given)
+    types = apply_sizes(types, sizes)
+    count = sum(t["count"] for t in types)
+    notes.append(f"S201: {count} screw piles in {len(types)} type(s)")
+    for t in types:
+        notes.append(f"{t['id']} ({t['label']}): {t['count']} piles, {describe(t)}")
     notes.append(
         f"S401: cap plate {cap_w}x{cap_l}x{cap_t} mm, {studs} studs {stud_d}x{stud_l} mm"
     )
-    notes.append(
-        f"Pile length {pile_length:g} m, 1 helix {helix_mm:g} mm x {helix_t} mm"
-    )
 
-    shaft = math.pi * (dia - wall) / 1000 * wall / 1000 * pile_length * STEEL_KG_M3
-    helix = math.pi / 4 * ((helix_mm / 1000) ** 2 - (dia / 1000) ** 2) * helix_t / 1000
     cap = cap_w * cap_l * cap_t / 1e9
     stud = studs * math.pi / 4 * (stud_d / 1000) ** 2 * stud_l / 1000
-    return [
+    lines = [
         {
-            "element": "pile shafts + helices",
+            "element": f"pile shafts + helices {t['id']}",
             "material": "steel_pipe",
-            "count": count,
-            "kg": count * (shaft + helix * STEEL_KG_M3),
-        },
+            "count": t["count"],
+            "kg": t["count"] * t["kg_each"],
+            "type": t,
+        }
+        for t in types
+    ]
+    lines.append(
         {
             "element": "pile cap plates + studs",
             "material": "steel_plate",
             "count": count,
             "kg": count * (cap + stud) * STEEL_KG_M3,
-        },
-    ]
+        }
+    )
+    return lines
 
 
 def load_factors(path=FACTORS_CSV):
@@ -266,12 +295,12 @@ def pile_sizes(pdf_path, pile_length=None, helix_mm=None):
     }
 
 
-def steel_takeoff(pdf_path, pile_length=None, helix_mm=None):
+def steel_takeoff(pdf_path, pile_length=None, helix_mm=None, pile_sizes_given=None):
     doc = pymupdf.open(pdf_path)
     notes = []
     rebar = rebar_takeoff(doc, pdf_path, notes)
     sizes = pile_sizes(pdf_path, pile_length, helix_mm)
-    piles = pile_takeoff(doc, pdf_path, notes, sizes["length_m"], sizes["helix_mm"])
+    piles = pile_takeoff(doc, pdf_path, notes, sizes, pile_sizes_given)
     factors = load_factors()
     rebar_kg = sum(line["kg"] for line in rebar)
     totals = {"rebar": rebar_kg}
@@ -286,6 +315,7 @@ def steel_takeoff(pdf_path, pile_length=None, helix_mm=None):
         "rebar": rebar,
         "piles": piles,
         "pile": sizes,
+        "pile_types": [p["type"] for p in piles if "type" in p],
         "notes": notes,
         "totals": totals,
         "carbon": carbon,

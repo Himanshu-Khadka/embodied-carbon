@@ -42,6 +42,7 @@ export function openapi(server: string) {
                     pdf_url: { type: "string", format: "uri", description: "Public https link to the PDF (max 150 MB)." },
                     detail: { $ref: "#/components/schemas/Detail" },
                     profile: { type: "object", description: "Builder profile: products used where the drawings leave a choice." },
+                    piles: { $ref: "#/components/schemas/PileSizes" },
                   },
                 },
               },
@@ -53,6 +54,7 @@ export function openapi(server: string) {
                     file: { type: "string", format: "binary" },
                     detail: { $ref: "#/components/schemas/Detail" },
                     profile: { type: "string", description: "Builder profile as JSON text." },
+                    piles: { type: "string", description: "PileSizes as JSON text." },
                   },
                 },
               },
@@ -90,6 +92,18 @@ export function openapi(server: string) {
           default: "summary",
           description: "summary: headline numbers. rows: plus every bill-of-quantities row. full: the engine's whole report, plan pictures included (large).",
         },
+        PileSizes: {
+          type: "object",
+          description: 'Screw pile sizes to use; they win over the drawings. Keys: "all" or a pile type (P1, P2... from screw_piles in a result).',
+          additionalProperties: {
+            type: "object",
+            properties: {
+              od_mm: { type: "number" }, wall_mm: { type: "number" }, length_m: { type: "number" },
+              helices: { type: "integer" }, helix_mm: { type: "number" }, helix_t_mm: { type: "number" },
+            },
+          },
+          example: { all: { length_m: 7.5 }, P2: { od_mm: 273.1, wall_mm: 9.27, helices: 2 } },
+        },
         Estimate: {
           type: "object",
           properties: {
@@ -103,6 +117,18 @@ export function openapi(server: string) {
             by_element: { type: "object", additionalProperties: { type: "number" } },
             by_floor: { type: ["object", "null"], additionalProperties: { type: "number" } },
             top_materials: { type: "array", items: { type: "object", properties: { material: { type: "string" }, kgco2e: { type: "number" }, share: { type: "number" } } } },
+            screw_piles: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  type: { type: "string" }, label: { type: "string" }, count: { type: "integer" }, load_kN: { type: ["number", "null"] },
+                  pipe_mm: { type: "string" }, length_m: { type: "number" }, helices: { type: "integer" }, helix_mm: { type: "number" },
+                  steel_kg_each: { type: "number" }, kgco2e: { type: ["number", "null"] },
+                  assumed: { type: "array", items: { type: "string" }, description: "Sizes not on the drawings." },
+                },
+              },
+            },
             gaps: { type: "array", items: { type: "object", properties: { missing: { type: "string" }, reason: { type: "string" }, action: { type: "string" } } } },
             not_counted: { type: "array", items: { type: "string" } },
             read_by: { type: "string" },

@@ -11,17 +11,21 @@ export function detailOf(v: unknown): Detail {
 }
 
 /** Check a drawing set and run it through the engine. Throws PdfError with an HTTP status. */
-export async function estimate(file: File, opts: { detail?: Detail; profile?: unknown } = {}) {
+/** profile: builder profile (fills what the drawings leave open).
+ * piles: pile sizes to use, {"all": {...}, "P1": {...}}; these win over the drawings. */
+export async function estimate(file: File, opts: { detail?: Detail; profile?: unknown; piles?: unknown } = {}) {
   if (file.size > MAX_BYTES) throw new PdfError(413, "this PDF is over 150 MB; split the set and try again");
   const head = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
   if (head !== "%PDF-") throw new PdfError(422, "could not read this drawing set: the file is not a PDF");
 
-  let query = "";
-  if (opts.profile != null && opts.profile !== "") {
-    const json = typeof opts.profile === "string" ? opts.profile : JSON.stringify(opts.profile);
-    if (json.length > 8000) throw new PdfError(400, "profile is too long");
-    query = `?profile=${encodeURIComponent(json)}`;
+  const params = new URLSearchParams();
+  for (const [name, value] of [["profile", opts.profile], ["piles", opts.piles]] as const) {
+    if (value == null || value === "") continue;
+    const json = typeof value === "string" ? value : JSON.stringify(value);
+    if (json.length > 8000) throw new PdfError(400, `${name} is too long`);
+    params.set(name, json);
   }
+  const query = params.size ? `?${params}` : "";
   const body = new FormData();
   body.append("file", file, file.name);
   const res = await engine(`/api/takeoff${query}`, { method: "POST", body });
