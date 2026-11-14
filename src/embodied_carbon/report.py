@@ -22,7 +22,7 @@ from embodied_carbon.ranges import carbon_range
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 18  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 20  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -121,6 +121,10 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=()):
         + base64.b64encode(pix.tobytes("png")).decode(),
         "width": pix.width,
         "height": pix.height,
+        # where the image sits on the page: page pt = px / zoom + origin. The 3D
+        # model uses it to stack floors as the sheets place them.
+        "origin_pt": [round(shown.x0, 2), round(shown.y0, 2)],
+        "zoom": zoom,
         "outline": [px(x, y) for x, y in outline_pt],
         "faces": faces,
         "walls": [

@@ -57,6 +57,8 @@ export interface Plan {
   walls?: PlanWall[]; // engine version 18 on
   interior_by_type_m?: Record<string, number>;
   page?: number; // 1-based PDF page
+  origin_pt?: [number, number]; // image's top-left on the page, pt (engine version 20 on)
+  zoom?: number; // image px per page pt
   storey?: string; // floor name the BoQ rows use ("Main", "Second")
   width: number;
   height: number;

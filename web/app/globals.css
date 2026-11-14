@@ -475,3 +475,8 @@ a.wordmark { color: inherit; text-decoration: none; }
 .m3d-ramp { gap: 10px; }
 .m3d-notes { margin: 8px 0 0; padding-left: 16px; }
 .m3d-notes li { margin: 2px 0; }
+.m3d-parts { width: 100%; margin-top: 14px; }
+.m3d-parts tr.pickable { cursor: pointer; }
+.m3d-parts tr.pickable:hover td { background: var(--hover); }
+.m3d-parts tr.picked td { font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.sw.block-sw { width: 10px; height: 10px; vertical-align: -1px; margin-right: 8px; }
