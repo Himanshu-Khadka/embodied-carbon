@@ -15,7 +15,6 @@ export function csp(nonce: string, dev = process.env.NODE_ENV === "development")
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
-    ...(dev ? [] : ["upgrade-insecure-requests"]),
   ].join("; ");
 }
 

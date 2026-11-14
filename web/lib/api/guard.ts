@@ -7,9 +7,9 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 export const apiError = (status: number, detail: string, headers?: Record<string, string>) => json(status, { detail }, headers);
 
 /** The caller behind a valid API key, or the error to send back. */
-export function authorize(req: Request, opts: { count?: boolean } = {}): ApiCaller | Response {
+export async function authorize(req: Request, opts: { count?: boolean } = {}): Promise<ApiCaller | Response> {
   if (!apiEnabled()) return apiError(503, "the API is not switched on for this site");
-  const caller = readKey(keyFrom(req));
+  const caller = await readKey(keyFrom(req));
   if (!caller)
     return apiError(401, "send a valid API key: Authorization: Bearer cl_...", {
       "www-authenticate": 'Bearer realm="carbon-ledger"',

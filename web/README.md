@@ -18,6 +18,31 @@ npm run dev        # http://localhost:3000
 
 `ENGINE_URL` tells the front end where the engine is (default `http://127.0.0.1:8000`).
 
+## Accounts
+
+Real accounts live in MySQL (Hostinger includes MySQL/MariaDB with the web plan, on the same
+machine as the site, so no extra service or bill). Passwords are hashed with scrypt; the session
+cookie holds a random token and the database keeps only its SHA-256.
+
+| Env var | What it does |
+|---|---|
+| `DATABASE_URL` | `mysql://user:password@host:3306/database`. Turns accounts on. |
+| `APP_URL` | `https://your-site`, used in emailed links (required in production). |
+| `SMTP_URL`, `MAIL_FROM` | Outgoing email for reset and email-check links, e.g. `smtps://user:pw@smtp.hostinger.com:465`. Without it, reset by email is off. |
+| `SIGNUP` | `open` (default) or `closed`. |
+| `AUTH_DISABLED` | `1` opens a production site with no database to everyone. Never on a public site. |
+| `DB_MIGRATE_ON_START` | `0` stops the server applying migrations at start; run `npm run db:migrate` yourself. |
+
+Without `DATABASE_URL`: the old `AUTH_USERS` gate still works if set; otherwise development is open
+and production refuses everyone. Limits: 8 wrong passwords per email or 30 per address in 15
+minutes, 5 sign-ups per address per hour, 3 reset emails per email per hour.
+
+Schema changes are numbered files in `db/migrations/`; the server applies new ones when it starts.
+
+Local database: `docker run -d -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=carbon -p 3306:3306 mysql:8.4`,
+then `DATABASE_URL=mysql://root:pw@127.0.0.1:3306/carbon npm run dev`. Database tests run when
+`TEST_DATABASE_URL` points at an empty database (CI does this).
+
 ## Public API
 
 For other apps and AI tools. Signed-in users make a key on `/developers`.

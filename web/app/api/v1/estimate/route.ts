@@ -11,7 +11,7 @@ export const maxDuration = 300;
  * or JSON {"pdf_url": "https://...", "detail"?: "summary"|"rows"|"full", "profile"?: {...}, "piles"?: {"all": {...}, "P1": {...}}}.
  */
 export async function POST(req: Request) {
-  const caller = authorize(req, { count: true });
+  const caller = await authorize(req, { count: true });
   if (caller instanceof Response) return caller;
 
   const query = new URL(req.url).searchParams;

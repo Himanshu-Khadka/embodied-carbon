@@ -8,13 +8,27 @@ services:
       - ./data/raw:/app/data/raw:ro # CMHC sample sets, if you have them (never baked into the image)
       - engine-cache:/app/data/out
     restart: unless-stopped
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: carbon
+      MYSQL_USER: carbon
+      MYSQL_PASSWORD: ${DB_PASSWORD:-carbon-local-only}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db-data:/var/lib/mysql
+    restart: unless-stopped
   web:
     build: ./web
     environment:
       ENGINE_URL: http://engine:8000
+      DATABASE_URL: mysql://carbon:${DB_PASSWORD:-carbon-local-only}@db:3306/carbon
+      APP_URL: http://localhost:3000
+      AUTH_DISABLED: ${AUTH_DISABLED:-0}
     ports:
       - "3000:3000"
-    depends_on: [engine]
+    depends_on: [engine, db]
     restart: unless-stopped
 volumes:
   engine-cache:
+  db-data:

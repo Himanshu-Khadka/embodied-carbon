@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { authEnabled } from "@/lib/auth";
+import { userById } from "@/lib/accounts";
+import { authMode } from "@/lib/session";
 
 // API keys for the public API (/api/v1/*, /api/mcp).
 //
@@ -33,9 +34,17 @@ function revoked(): Set<string> {
   return new Set((process.env.API_KEYS_REVOKED ?? "").split(",").map((x) => x.trim()).filter(Boolean));
 }
 
-function userExists(user: string): boolean {
-  if (!authEnabled()) return true; // gate off (local dev): keys belong to "local"
-  return (process.env.AUTH_USERS ?? "").split(",").some((e) => e.slice(0, e.indexOf(":")).trim().toLowerCase() === user);
+async function userExists(user: string): Promise<boolean> {
+  switch (authMode()) {
+    case "open":
+      return true; // no sign-in (local dev): keys belong to "local"
+    case "env":
+      return (process.env.AUTH_USERS ?? "").split(",").some((e) => e.slice(0, e.indexOf(":")).trim().toLowerCase() === user);
+    case "accounts":
+      return !!(await userById(user)); // deleting the account kills its keys
+    default:
+      return false;
+  }
 }
 
 /** A new key for a signed-in user. Shown once; the site keeps no copy. */
@@ -48,7 +57,7 @@ export function makeKey(user: string, now = Date.now()): { key: string; id: stri
 }
 
 /** Who a key belongs to, or null if it is not ours, tampered, revoked, or its user is gone. */
-export function readKey(key: string | null | undefined): ApiCaller | null {
+export async function readKey(key: string | null | undefined): Promise<ApiCaller | null> {
   const s = secret();
   if (!s || !key?.startsWith(PREFIX)) return null;
   const [body, mac] = key.slice(PREFIX.length).split(".");
@@ -59,7 +68,7 @@ export function readKey(key: string | null | undefined): ApiCaller | null {
   try {
     const { u, id } = JSON.parse(Buffer.from(body, "base64url").toString());
     if (typeof u !== "string" || typeof id !== "string") return null;
-    if (revoked().has(id) || !userExists(u)) return null;
+    if (revoked().has(id) || !(await userExists(u))) return null;
     return { user: u, keyId: id };
   } catch {
     return null;

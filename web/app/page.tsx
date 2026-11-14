@@ -18,9 +18,9 @@ export default function Home() {
   const [user, setUser] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/login")
+    fetch("/api/auth/me")
       .then((r) => r.json())
-      .then((d) => setUser(d.user ?? null))
+      .then((d) => setUser(d.mode === "open" ? null : (d.user?.name ?? null)))
       .catch(() => setUser(null));
     fetch("/api/samples")
       .then((r) => (r.ok ? r.json() : []))
@@ -113,7 +113,7 @@ export default function Home() {
           <button
             className="link"
             title={`Signed in as ${user}`}
-            onClick={() => fetch("/api/login", { method: "DELETE" }).finally(() => (window.location.href = "/login"))}
+            onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(() => window.location.assign("/login"))}
           >
             Sign out
           </button>

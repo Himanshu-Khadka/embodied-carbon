@@ -1,25 +1,26 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { authEnabled, COOKIE, readSession } from "@/lib/auth";
 import { crossSite, csp } from "@/lib/security";
+import { cookieName, userFromToken } from "@/lib/session";
+
+// Pages and routes anyone may open without signing in.
+const PUBLIC = new Set(["/login", "/signup", "/forgot", "/reset", "/verify"]);
+const isPublic = (path: string) => PUBLIC.has(path) || path.startsWith("/api/auth/");
 
 // Runs before every page and most API routes:
 //  1. refuses cross-site form posts (CSRF),
 //  2. sends signed-out visitors to /login,
 //  3. gives each page a fresh script nonce for the Content Security Policy.
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const api = pathname.startsWith("/api/");
   if (crossSite(req)) return NextResponse.json({ detail: "cross-site request refused" }, { status: 403 });
 
-  if (authEnabled()) {
-    const open = pathname === "/login" || pathname === "/api/login" || readSession(req.cookies.get(COOKIE)?.value);
-    if (!open) {
-      const res = api
-        ? NextResponse.json({ detail: "sign in first" }, { status: 401 })
-        : NextResponse.redirect(new URL("/login", req.url));
-      res.headers.set("cache-control", "private, no-store");
-      return res;
-    }
+  if (!isPublic(pathname) && !(await userFromToken(req.cookies.get(cookieName())?.value))) {
+    const res = api
+      ? NextResponse.json({ detail: "sign in first" }, { status: 401 })
+      : NextResponse.redirect(new URL(pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(pathname)}`, req.url));
+    res.headers.set("cache-control", "private, no-store");
+    return res;
   }
 
   let res: NextResponse;
