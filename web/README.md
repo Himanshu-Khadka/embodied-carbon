@@ -37,6 +37,9 @@ Without `DATABASE_URL`: the old `AUTH_USERS` gate still works if set; otherwise 
 and production refuses everyone. Limits: 8 wrong passwords per email or 30 per address in 15
 minutes, 5 sign-ups per address per hour, 3 reset emails per email per hour.
 
+Settings (`/settings`): profile, password, report defaults (jurisdiction; screw pile length used
+only where the drawings leave it out), API keys, signed-in devices, delete account.
+
 Schema changes are numbered files in `db/migrations/`; the server applies new ones when it starts.
 
 Local database: `docker run -d -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=carbon -p 3306:3306 mysql:8.4`,
@@ -54,9 +57,11 @@ For other apps and AI tools. Signed-in users make a key on `/developers`.
 - `POST /api/mcp`: MCP server (tools `estimate_embodied_carbon`, `explain_method`).
 - `public/carbon-ledger-mcp.mjs`: local MCP server for PDFs on your own computer (stdio, no packages).
 
-Keys are signed, not stored (no database yet). Env vars on the host:
+With accounts (`DATABASE_URL`), keys are stored as SHA-256 hashes; each user makes, names and revokes
+them in Settings, and deleting the account kills its keys. Without a database, keys are signed instead
+(old setup). Env vars on the host:
 
-- `API_KEY_SECRET`: signs keys (16+ characters, `openssl rand -hex 32`). Falls back to `AUTH_SECRET`.
+- `API_KEY_SECRET`: (no-database setup only) signs keys (16+ characters, `openssl rand -hex 32`). Falls back to `AUTH_SECRET`.
   No secret = API off. Changing it revokes every key.
 - `API_KEYS_REVOKED`: comma-separated key ids to block (the id is shown when the key is made).
 - `API_RATE_PER_HOUR`: estimates per key per hour (default 30).

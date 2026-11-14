@@ -33,7 +33,11 @@ export default function Developers() {
 
   async function create() {
     setError("");
-    const res = await fetch("/api/keys", { method: "POST" }).catch(() => null);
+    const res = await fetch("/api/keys", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "API key" }),
+    }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (res?.ok) setMade({ key: data.key, id: data.id });
     else setError(data.detail ?? "Could not make a key.");
@@ -57,7 +61,7 @@ export default function Developers() {
           {made ? (
             <>
               <Code>{made.key}</Code>
-              <p className="api-note">Shown once. Key id <span className="code">{made.id}</span> (to revoke it, add the id to API_KEYS_REVOKED on the host).</p>
+              <p className="api-note">Shown once. Key id <span className="code">{made.id}</span> (revoke it in <Link className="link" href="/settings">Settings</Link>).</p>
             </>
           ) : (
             <p>

@@ -22,17 +22,7 @@ import { MaterialsTable } from "./MaterialsTable";
 import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
 
-const JURISDICTIONS = [
-  "",
-  "Alberta",
-  "British Columbia",
-  "Saskatchewan",
-  "Manitoba",
-  "Ontario",
-  "Quebec",
-  "Atlantic Canada",
-  "Territories",
-];
+import { JURISDICTIONS } from "@/lib/prefs";
 
 function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   const out = new Map<string, number>();
@@ -40,11 +30,11 @@ function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   return out;
 }
 
-export function Results({ report: R }: { report: Report }) {
+export function Results({ report: R, jurisdiction = "" }: { report: Report; jurisdiction?: string }) {
   const [qty, setQty] = useState(() => R.boq.map((r) => r.qty));
   const [active, setActive] = useState<ActiveSwaps>({});
   const [facts, setFacts] = useState<Facts>({
-    jurisdiction: "",
+    jurisdiction,
     area: "",
     pile: R.pile_length_m || 6,
   });

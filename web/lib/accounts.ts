@@ -2,6 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { one, run } from "@/lib/db";
+import { type Prefs, readPrefs } from "@/lib/prefs";
 import { hash, verify, verifyNobody, weakPassword } from "@/lib/password";
 import { sha256, toUser, type User } from "@/lib/session";
 
@@ -103,4 +104,37 @@ export async function spendEmailToken(token: string, purpose: TokenPurpose): Pro
 
 export async function markVerified(userId: string) {
   await run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP()) WHERE id = ?", [userId]);
+}
+
+export async function getPrefs(userId: string): Promise<Prefs> {
+  const row = await one<{ prefs: string | null }>("SELECT prefs FROM users WHERE id = ?", [userId]);
+  return readPrefs(row?.prefs);
+}
+
+export async function savePrefs(userId: string, prefs: Prefs) {
+  await run("UPDATE users SET prefs = ? WHERE id = ?", [JSON.stringify(prefs), userId]);
+}
+
+/** New name and/or email. A new email must be confirmed again. */
+export async function updateProfile(user: User, input: { name?: string; email?: string }): Promise<Result<User>> {
+  const name = (input.name ?? user.name).trim();
+  const email = normalEmail(input.email ?? user.email);
+  const bad = (name ? null : "Enter your name.") ?? badEmail(email);
+  if (bad) return { ok: false, error: bad, status: 400 };
+  const emailChanged = email !== user.email;
+  try {
+    await run(
+      `UPDATE users SET name = ?, email = ?${emailChanged ? ", email_verified_at = NULL" : ""} WHERE id = ?`,
+      [name, email, user.id],
+    );
+  } catch (e) {
+    if ((e as { code?: string }).code === "ER_DUP_ENTRY") return { ok: false, error: "Another account uses that email.", status: 409 };
+    throw e;
+  }
+  return { ok: true, value: { ...user, name, email, verified: emailChanged ? false : user.verified } };
+}
+
+/** Deletes the user; sessions, keys, links (and later projects) go with it (ON DELETE CASCADE). */
+export async function deleteUser(userId: string) {
+  await run("DELETE FROM users WHERE id = ?", [userId]);
 }

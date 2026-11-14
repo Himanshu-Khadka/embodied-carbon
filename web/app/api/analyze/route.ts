@@ -1,6 +1,7 @@
 import { engine, fail } from "@/lib/engine";
 import { crossSite } from "@/lib/security";
-import { userFromRequest } from "@/lib/session";
+import { authMode, userFromRequest } from "@/lib/session";
+import { getPrefs } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -9,7 +10,8 @@ const MAX_BYTES = 150 * 1024 * 1024; // full drawing sets run 20-80 MB
 
 export async function POST(req: Request) {
   if (crossSite(req)) return fail(403, "cross-site request refused");
-  if (!(await userFromRequest(req))) return fail(401, "sign in first");
+  const user = await userFromRequest(req);
+  if (!user) return fail(401, "sign in first");
   let form: FormData;
   try {
     form = await req.formData();
@@ -26,7 +28,12 @@ export async function POST(req: Request) {
   // One mode by default: the engine runs the drawing rules and asks AI only where they leave a gap.
   // ?engine=rules|api still forces one path (for testing).
   const asked = new URL(req.url).searchParams.get("engine");
-  const query = asked === "rules" || asked === "api" ? `?engine=${asked}` : "";
+  const params = new URLSearchParams();
+  if (asked === "rules" || asked === "api") params.set("engine", asked);
+  // the account's default pile length fills only sizes the drawings leave out (engine: ranges.apply_profile)
+  const prefs = authMode() === "accounts" ? await getPrefs(user.id) : {};
+  if (prefs.pile_length_m) params.set("profile", JSON.stringify({ name: "account default", pile_length_m: prefs.pile_length_m }));
+  const query = params.size ? `?${params}` : "";
   const body = new FormData();
   body.append("file", file, file.name);
   return engine(`/api/takeoff${query}`, { method: "POST", body }); // engine route name

@@ -1,10 +1,14 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { dbEnabled, one, q, run } from "@/lib/db";
 import { userById } from "@/lib/accounts";
-import { authMode } from "@/lib/session";
+import { authMode, sha256 } from "@/lib/session";
 
 // API keys for the public API (/api/v1/*, /api/mcp).
 //
-// There is no database yet, so a key is signed instead of stored:
+// With accounts (DATABASE_URL), keys are stored: cl_live_<random>, the database keeps its SHA-256,
+// and each user lists, names and revokes their own keys in Settings.
+//
+// Without a database (old setup), a key is signed instead of stored:
 //   cl_<body>.<signature>   body = base64url {"u": user, "id": key id, "iat": issued at}
 // The site checks the signature with API_KEY_SECRET (falls back to AUTH_SECRET).
 // To revoke one key, add its id to API_KEYS_REVOKED (comma separated) and redeploy.
@@ -25,7 +29,57 @@ function secret(): string | null {
 
 /** The API needs a signing secret; without one it is switched off. */
 export function apiEnabled(): boolean {
-  return secret() !== null;
+  return dbEnabled() || secret() !== null;
+}
+
+const LIVE = "cl_live_";
+
+export interface StoredKey {
+  id: string;
+  name: string;
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** A new stored key. The full key is returned once; only its hash is saved. */
+export async function createStoredKey(userId: string, name: string): Promise<{ key: string; id: string }> {
+  const id = randomBytes(6).toString("hex");
+  const key = LIVE + randomBytes(24).toString("base64url");
+  await run("INSERT INTO api_keys (id, user_id, name, key_hash, shown_prefix) VALUES (?, ?, ?, ?, ?)", [
+    id,
+    userId,
+    name.trim().slice(0, 60) || "API key",
+    sha256(key),
+    key.slice(0, LIVE.length + 4),
+  ]);
+  return { key, id };
+}
+
+export async function listKeys(userId: string): Promise<StoredKey[]> {
+  return q<StoredKey>(
+    `SELECT id, name, shown_prefix AS prefix, created_at, last_used_at FROM api_keys
+      WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC`,
+    [userId],
+  );
+}
+
+/** True if the key existed, belonged to this user and is now revoked. */
+export async function revokeKey(userId: string, id: string): Promise<boolean> {
+  const res = await run("UPDATE api_keys SET revoked_at = UTC_TIMESTAMP() WHERE id = ? AND user_id = ? AND revoked_at IS NULL", [id, userId]);
+  return res.affectedRows === 1;
+}
+
+async function readStoredKey(key: string): Promise<ApiCaller | null> {
+  if (!/^cl_live_[A-Za-z0-9_-]{20,64}$/.test(key)) return null;
+  const row = await one<{ id: string; user_id: string; last_used_at: Date | null }>(
+    "SELECT id, user_id, last_used_at FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+    [sha256(key)],
+  );
+  if (!row) return null;
+  if (!row.last_used_at || Date.now() - new Date(row.last_used_at).getTime() > 600_000)
+    await run("UPDATE api_keys SET last_used_at = UTC_TIMESTAMP() WHERE id = ?", [row.id]);
+  return { user: String(row.user_id), keyId: row.id };
 }
 
 const sign = (body: string, s: string) => createHmac("sha256", s).update(`apikey:${body}`).digest("base64url");
@@ -58,6 +112,7 @@ export function makeKey(user: string, now = Date.now()): { key: string; id: stri
 
 /** Who a key belongs to, or null if it is not ours, tampered, revoked, or its user is gone. */
 export async function readKey(key: string | null | undefined): Promise<ApiCaller | null> {
+  if (dbEnabled()) return key ? readStoredKey(key) : null; // with accounts, only stored keys count
   const s = secret();
   if (!s || !key?.startsWith(PREFIX)) return null;
   const [body, mac] = key.slice(PREFIX.length).split(".");

@@ -16,12 +16,17 @@ export default function Home() {
   const [loads, setLoads] = useState(0); // new key per load resets edits
   const picker = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<string | null>(null);
+  const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
 
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((d) => setUser(d.mode === "open" ? null : (d.user?.name ?? null)))
       .catch(() => setUser(null));
+    fetch("/api/account/prefs")
+      .then((r) => (r.ok ? r.json() : { prefs: {} }))
+      .then((d) => setJurisdiction(d.prefs?.jurisdiction ?? ""))
+      .catch(() => {});
     fetch("/api/samples")
       .then((r) => (r.ok ? r.json() : []))
       .then(setSamples)
@@ -110,6 +115,11 @@ export default function Home() {
         )}
         <a className="link" href="/developers">API</a>
         {user && (
+          <a className="link" href="/settings">
+            Settings
+          </a>
+        )}
+        {user && (
           <button
             className="link"
             title={`Signed in as ${user}`}
@@ -121,7 +131,7 @@ export default function Home() {
       </div>
       <main>
         {report ? (
-          <Results key={loads} report={report} />
+          <Results key={loads} report={report} jurisdiction={jurisdiction} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} />
         ) : (
