@@ -583,6 +583,9 @@ a.wordmark { color: inherit; text-decoration: none; }
 /* start page sections: saved projects, what the report gives */
 .saved { margin-top: 48px; }
 .start .saved h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.01em; padding-bottom: 10px; border-bottom: 2px solid var(--rule-strong); margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; }
+.saved-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-bottom: 2px solid var(--rule-strong); margin-bottom: 4px; }
+.start .saved .saved-head h2 { border-bottom: 0; margin: 0; }
+.saved-actions { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
 .count { font-size: var(--fs-sm); font-weight: 500; color: var(--ink-3); }
 .projects td { padding-top: 11px; padding-bottom: 11px; }
 .row-open { border: 0; background: none; padding: 0; font-weight: 600; cursor: pointer; text-align: left; color: var(--ink); }
@@ -612,3 +615,14 @@ a.wordmark { color: inherit; text-decoration: none; }
 .m3d-parts tr.pickable:hover td { background: var(--hover); }
 .m3d-parts tr.picked td { font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .sw.block-sw { width: 10px; height: 10px; vertical-align: -1px; margin-right: 8px; }
+
+/* city limits and comparison */
+.targets td { vertical-align: top; }
+.targets a, .cmp a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.targets a:hover, .cmp a:hover { color: var(--brand); }
+.cmp td:first-child { width: 34%; }
+.cmp-bars-h { width: 28%; }
+.cmp-bars { padding-top: 6px; padding-bottom: 6px; }
+.cmp-bars i { display: block; height: 6px; min-width: 1px; }
+.cmp-bars i + i { margin-top: 2px; }
+.cmp-names { margin-bottom: 28px; }

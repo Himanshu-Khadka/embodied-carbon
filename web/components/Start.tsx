@@ -21,11 +21,14 @@ interface Props {
   projects?: SavedProject[];
   onOpen?: (id: string) => void;
   onDelete?: (id: string) => void;
+  onCompare?: (a: string, b: string) => void;
   accounts?: boolean; // projects are saved only with accounts
 }
 
-export function Start({ stage, onFile, projects = [], onOpen, onDelete, accounts = false }: Props) {
+export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompare, accounts = false }: Props) {
   const [over, setOver] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]); // two projects to compare, oldest pick first
+  const choose = (id: string, on: boolean) => setChosen((c) => (on ? [...c.filter((x) => x !== id), id].slice(-2) : c.filter((x) => x !== id)));
   const input = useRef<HTMLInputElement>(null);
   const busy = stage.kind === "uploading" || stage.kind === "reading";
 
@@ -65,15 +68,26 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, accounts
 
       {accounts && (
         <section className="saved">
-          <h2>
-            Saved projects {projects.length > 0 && <span className="count">{projects.length}</span>}
-          </h2>
+          <div className="saved-head">
+            <h2>
+              Saved projects {projects.length > 0 && <span className="count">{projects.length}</span>}
+            </h2>
+            {projects.length > 1 && onCompare && (
+              <span className="saved-actions">
+                <span className="muted small">{chosen.length < 2 ? `Tick two to compare (${chosen.length} of 2)` : "Ready to compare"}</span>
+                <button className="btn" disabled={chosen.length < 2 || busy} onClick={() => onCompare(chosen[0], chosen[1])}>
+                  Compare
+                </button>
+              </span>
+            )}
+          </div>
           {projects.length === 0 ? (
             <p className="empty-state">No projects yet. Each drawing set you read is saved here, so it opens again without a new upload.</p>
           ) : (
             <table className="plain projects">
               <thead>
                 <tr>
+                  {projects.length > 1 && onCompare && <th style={{ width: 32 }} />}
                   <th>Drawing set</th>
                   <th>Read</th>
                   <th className="r">A1–A3, t CO₂e</th>
@@ -83,6 +97,11 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, accounts
               <tbody>
                 {projects.map((p) => (
                   <tr key={p.id}>
+                    {projects.length > 1 && onCompare && (
+                      <td>
+                        <input type="checkbox" aria-label={`Compare ${p.name}`} checked={chosen.includes(p.id)} onChange={(e) => choose(p.id, e.target.checked)} />
+                      </td>
+                    )}
                     <td>
                       <button className="row-open" disabled={busy} onClick={() => onOpen?.(p.id)}>
                         {p.name}

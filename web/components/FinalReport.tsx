@@ -4,6 +4,7 @@ import { fmt, money, signed } from "@/lib/format";
 import { arrows, note, tidy } from "@/lib/text";
 import type { StageLine } from "@/lib/carbon";
 import type { Report, Status } from "@/lib/types";
+import { byRelevance, resultText, type TargetResult } from "@/lib/targets";
 import { Donut, type Slice } from "./Donut";
 import type { Stop } from "./FloorSlider";
 
@@ -18,6 +19,8 @@ interface Props {
   area: number;
   areaEdited: boolean;
   jurisdiction: string;
+  targets: TargetResult[];
+  dwellings: number;
   elements: Slice[];
   materials: Slice[];
   floors: Stop[]; // index 0 is the whole house
@@ -90,6 +93,12 @@ export function FinalReport(p: Props) {
                 <th>Per floor area (kgCO₂e/m²)</th>
                 <td>{p.area ? fmt(p.total / p.area) : "–"}</td>
               </tr>
+              {p.dwellings > 1 && (
+                <tr>
+                  <th>Per dwelling, {p.dwellings} dwellings (kgCO₂e)</th>
+                  <td>{fmt(p.total / p.dwellings)}</td>
+                </tr>
+              )}
               <tr>
                 <th>Change from swaps (kgCO₂e)</th>
                 <td>{p.swaps.length ? signed(-p.saved) : "–"}</td>
@@ -184,6 +193,20 @@ export function FinalReport(p: Props) {
               </dd>
             </>
           )}
+          <dt>City limits</dt>
+          <dd>
+            {(() => {
+              const { local, other } = byRelevance(p.targets, p.jurisdiction);
+              return (local.length ? local : [...local, ...other]).map((r) => (
+                <span key={r.target.id} className="fr-line">
+                  {r.target.place}, {r.target.name} ({r.target.scope.replace("-", "–")}): limit {r.target.limit} kgCO₂e/m²
+                  {r.value != null && `, this design ${fmt(r.value)}`}. <b>{resultText(r)}.</b> Source: {r.target.source.title},{" "}
+                  {r.target.source.section}.
+                </span>
+              ));
+            })()}
+            Cities divide by heated floor area; the floor area below is the one used here.
+          </dd>
           <dt>Floor area</dt>
           <dd>
             {p.areaEdited ? "Entered by the user." : `Read from the drawings (${R.area_source || "plans"}).`} Used for kgCO₂e/m².

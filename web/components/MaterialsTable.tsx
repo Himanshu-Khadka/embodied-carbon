@@ -41,6 +41,7 @@ interface Props {
   onQty: (i: number, v: string) => void;
   onReset: () => void;
   onCsv: () => void;
+  onXlsx?: () => void;
   locate?: (i: number) => (() => void) | undefined; // show the row's walls on the drawing
 }
 
@@ -157,6 +158,11 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
         <button className="link" onClick={p.onCsv}>
           CSV
         </button>
+        {p.onXlsx && (
+          <button className="link tip" data-tip="Workbook with the summary, city limits, contribution analysis, every row and the alternatives." onClick={p.onXlsx}>
+            Excel
+          </button>
+        )}
       </div>
       <table className="plain bom">
         <colgroup>

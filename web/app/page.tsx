@@ -7,6 +7,7 @@ import { type SavedProject, type Stage, Start } from "@/components/Start";
 import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
 import { TopBar } from "@/components/TopBar";
+import { Compare, type Meta } from "@/components/Compare";
 
 const MAX_BYTES = 150 * 1024 * 1024;
 
@@ -20,6 +21,7 @@ export default function Home() {
   const [accounts, setAccounts] = useState(false); // saved projects exist only with accounts
   const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
   const [projects, setProjects] = useState<SavedProject[]>([]);
+  const [compare, setCompare] = useState<{ ids: [string, string]; a: Report; b: Report } | null>(null);
   const loadProjects = () =>
     fetch("/api/projects")
       .then((r) => (r.ok ? r.json() : { projects: [] }))
@@ -49,6 +51,7 @@ export default function Home() {
     const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
     if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
     setReport(data);
+    setCompare(null);
     setLoads((n) => n + 1);
     if (data.project_id) loadProjects();
     setStage({ kind: "idle" });
@@ -87,6 +90,26 @@ export default function Home() {
     }
   }
 
+  async function compareProjects(a: string, b: string) {
+    setReport(null);
+    setStage({ kind: "reading", file: "two saved projects", size: 0, since: Date.now() });
+    try {
+      const [ra, rb] = await Promise.all(
+        [a, b].map(async (id) => {
+          const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+          const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
+          if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
+          return data as Report;
+        }),
+      );
+      setCompare({ ids: [a, b], a: ra, b: rb });
+      setStage({ kind: "idle" });
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   async function deleteProject(id: string) {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
     if (res?.ok) setProjects((all) => all.filter((p) => p.id !== id));
@@ -107,6 +130,11 @@ export default function Home() {
     <>
       <TopBar place="reports" user={user}>
         {report && <span className="file" title={report.name}>{report.name}</span>}
+        {compare && !report && (
+          <button className="btn" onClick={() => setCompare(null)}>
+            Back to projects
+          </button>
+        )}
         {samples.length > 0 && (
           <select className="field sm" aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
             <option value="">Samples</option>
@@ -143,8 +171,25 @@ export default function Home() {
           <Results key={loads} report={report} jurisdiction={jurisdiction} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} />
+        ) : compare ? (
+          <div className="desk">
+            <Compare
+              a={compare.a}
+              b={compare.b}
+              meta={compare.ids.map((id) => projects.find((p) => p.id === id) ?? { name: "" }) as [Meta, Meta]}
+              onOpen={(k) => openProject(compare.ids[k])}
+            />
+          </div>
         ) : (
-          <Start stage={stage} onFile={analyze} accounts={accounts} projects={projects} onOpen={openProject} onDelete={deleteProject} />
+          <Start
+            stage={stage}
+            onFile={analyze}
+            accounts={accounts}
+            projects={projects}
+            onOpen={openProject}
+            onDelete={deleteProject}
+            onCompare={compareProjects}
+          />
         )}
       </main>
     </>

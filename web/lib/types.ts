@@ -183,6 +183,7 @@ export interface Facts {
   jurisdiction: string;
   area: string; // "" = use the measured floor area
   pile: number;
+  units?: string; // dwellings; "" = from the set name, else 1
 }
 
 // Swap group -> chosen swap id.

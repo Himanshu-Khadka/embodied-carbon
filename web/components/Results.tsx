@@ -22,6 +22,10 @@ import { MaterialsTable } from "./MaterialsTable";
 import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
 import { StagesTable } from "./StagesTable";
+import { TargetsTable } from "./TargetsTable";
+import { checkTargets } from "@/lib/targets";
+import { dwellings } from "@/lib/dwellings";
+import { workbook } from "@/lib/workbook";
 
 import { JURISDICTIONS } from "@/lib/prefs";
 
@@ -38,6 +42,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
     jurisdiction,
     area: "",
     pile: R.pile_length_m || 6,
+    units: "",
   });
   // life cycle stages counted in the whole-life total; A1-A3 always
   const [stagesOn, setStagesOn] = useState<Set<string>>(() => new Set(["A1-A3", "A4", "A5", "B4", "C1-C4"]));
@@ -91,6 +96,9 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
   const onStages = stages ? stages.filter((x) => stagesOn.has(x.id)) : [];
   const wholeLife = stages ? onStages.reduce((a, x) => a + x.kg, 0) : null;
   const allStages = stages != null && onStages.length === stages.length;
+  const fullLife = stages ? stages.reduce((a, x) => a + x.kg, 0) : null; // every stage, for the cradle-to-grave limit
+  const targets = checkTargets(s.total, fullLife, area);
+  const homes = dwellings(facts.units, R.name);
   const toggleStage = (id: string) => {
     const next = new Set(stagesOn);
     if (next.has(id)) next.delete(id);
@@ -189,6 +197,15 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios, stagesOn) + pileCsv(R, pileEdits)], { type: "text/csv" }));
     a.download = `${R.name}_materials.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const downloadXlsx = () => {
+    const bytes = workbook({ report: R, qty, active, facts, picks: ratios, stagesOn });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `${R.name}_embodied_carbon.xlsx`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -313,6 +330,13 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
             <b className={flash} key={area ? Math.round(s.total / area) : 0}>{area ? fmt(s.total / area) : "–"}</b> <span className="unit">kgCO₂e/m²</span>
           </dd>
           <dd className="kpi-sub">over {area ? fmt(area) : "–"} m² of floor</dd>
+          {homes.n > 1 && (
+            <dd className="kpi-sub">
+              <span className="tip" data-tip={homes.from === "name" ? "A1–A3 divided by the dwellings in the set's file name. Change it under Dwellings." : "A1–A3 divided by the dwellings you entered."}>
+                {fmt(s.total / homes.n)} kgCO₂e per dwelling
+              </span>
+            </dd>
+          )}
         </div>
         <div className="kpi">
           <dt className="tip" data-tip="Share of the carbon from quantities measured or read on the drawings; the rest is assumed.">Read from drawings</dt>
@@ -394,7 +418,25 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
             </dd>
           </div>
           <div>
-            <dt className="tip" data-tip="Where the building is. Shown on the final report.">Jurisdiction</dt>
+            <dt
+              className="tip"
+              data-tip={homes.from === "name" ? "Read from the set's file name. Type a number to change it." : "Homes in the building, for a per-dwelling figure."}
+            >
+              Dwellings
+            </dt>
+            <dd>
+              <CommitInput
+                value={facts.units ?? ""}
+                placeholder={String(homes.n)}
+                onCommit={(v) => setFacts({ ...facts, units: parseInt(v, 10) > 0 ? String(parseInt(v, 10)) : "" })}
+                className="inline"
+                label="Dwellings in the building"
+              />
+              {homes.from === "name" && <span className="muted"> from file name</span>}
+            </dd>
+          </div>
+          <div>
+            <dt className="tip" data-tip="Where the building is. Puts its city limits first and shows on the final report.">Jurisdiction</dt>
             <dd>
               <select className="inline" value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })}>
                 {JURISDICTIONS.map((j) => (
@@ -493,6 +535,8 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
         </p>
       </section>
 
+      <TargetsTable results={targets} jurisdiction={facts.jurisdiction} />
+
       {stages && R.stages && <StagesTable stages={R.stages} lines={stages} area={area} on={stagesOn} onToggle={toggleStage} />}
 
       {R.swaps.length > 0 && (
@@ -587,6 +631,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           setPileEdits({});
         }}
         onCsv={downloadCsv}
+        onXlsx={downloadXlsx}
         locate={locate}
         floor={floorName}
         onClearFloor={() => setFloorIx(0)}
@@ -663,6 +708,9 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       </section>
       <div className="finish no-print">
         <span className="muted">Quantities and swaps look right?</span>
+        <button className="btn tip" data-tip="Summary, city limits, contribution analysis, every row with its page, and the alternatives." onClick={downloadXlsx}>
+          Excel workbook
+        </button>
         <button className="btn primary tip" data-tip="Two-page summary PDF with your edits and swaps." onClick={finalReport}>
           Generate final report
         </button>
@@ -709,6 +757,8 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       area={area}
       areaEdited={!!facts.area}
       jurisdiction={facts.jurisdiction}
+      targets={targets}
+      dwellings={homes.n}
       elements={stackOf(all).map((x) => ({ key: x.key, label: x.label, value: x.kg, color: x.color }))}
       materials={FAMILIES.filter((f) => (wholeFamilies.get(f.id) ?? 0) > 0).map((f) => ({
         key: f.id,
