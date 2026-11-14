@@ -22,14 +22,23 @@ export function stageTip(st: Stages, id: string): string {
   return [PER_ROW[id], ...rates].filter(Boolean).join(" · ");
 }
 
-export function StagesTable({ stages, lines, area }: { stages: Stages; lines: StageLine[]; area: number }) {
-  const total = lines.reduce((a, s) => a + s.kg, 0);
+interface Props {
+  stages: Stages;
+  lines: StageLine[];
+  area: number;
+  on: Set<string>; // ticked stages; A1-A3 is always in
+  onToggle: (id: string) => void;
+}
+
+export function StagesTable({ stages, lines, area, on, onToggle }: Props) {
+  const total = lines.filter((s) => on.has(s.id)).reduce((a, s) => a + s.kg, 0);
   return (
     <section>
       <h2>Life cycle stages</h2>
       <table className="plain stages">
         <thead>
           <tr>
+            <th style={{ width: 32 }} />
             <th>Stage</th>
             <th></th>
             <th className="r num">kgCO₂e</th>
@@ -39,7 +48,16 @@ export function StagesTable({ stages, lines, area }: { stages: Stages; lines: St
         </thead>
         <tbody>
           {lines.map((s) => (
-            <tr key={s.id}>
+            <tr key={s.id} className={on.has(s.id) ? "" : "off"}>
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={`Count ${s.label}`}
+                  checked={on.has(s.id)}
+                  disabled={s.id === "A1-A3"}
+                  onChange={() => onToggle(s.id)}
+                />
+              </td>
               <td className="code">{s.id.replace("-", "–")}</td>
               <td>
                 <span className="tip" data-tip={stageTip(stages, s.id)}>
@@ -49,14 +67,15 @@ export function StagesTable({ stages, lines, area }: { stages: Stages; lines: St
               </td>
               <td className="r num">{fmt(s.kg)}</td>
               <td className="r num">{area ? fmt(s.kg / area) : "–"}</td>
-              <td className="r num">{fmt((100 * s.kg) / (total || 1))}%</td>
+              <td className="r num">{on.has(s.id) ? `${fmt((100 * s.kg) / (total || 1))}%` : "–"}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <td className="code">A1–C4</td>
-            <td>Whole life</td>
+            <td />
+            <td className="code">{on.size === lines.length ? "A1–C4" : "Ticked"}</td>
+            <td>{on.size === lines.length ? "Whole life" : lines.filter((s) => on.has(s.id)).map((s) => s.id.replace("-", "–")).join(", ")}</td>
             <td className="r num">
               <b>{fmt(total)}</b>
             </td>
@@ -66,7 +85,7 @@ export function StagesTable({ stages, lines, area }: { stages: Stages; lines: St
         </tfoot>
       </table>
       <p className="muted small">
-        A1–A3 stays the headline. Module D (recycling credits) not counted.
+        Tick the stages to count. A1–A3 stays the headline. Module D (recycling credits) not counted.
         {stages.not_estimated_kg > 0 && ` No A4–C4 for ${fmt(stages.not_estimated_kg)} kgCO₂e of rough per-m² rows.`}
       </p>
     </section>

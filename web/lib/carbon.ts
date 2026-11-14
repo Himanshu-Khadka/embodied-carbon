@@ -3,7 +3,7 @@
 
 import { FAMILIES, type Family, familyOf } from "./families";
 import { floorOf } from "./floors";
-import type { ActiveSwaps, Facts, Report, Status } from "./types";
+import type { ActiveSwaps, Facts, Report, Status, Swap } from "./types";
 
 /** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps.
  * `picks` (row -> multiplier) are products chosen for layers the drawings leave
@@ -48,7 +48,7 @@ export function summarize(r: Report, qty: number[], active: ActiveSwaps, byAssem
     kg,
     total,
     before,
-    saved: Math.max(before - total, 0), // swaps only; edits move both
+    saved: before - total, // swaps only (edits move both); negative = swaps added carbon
     cats: byValue(cats),
     groups: byValue(groups),
     byStatus,
@@ -67,6 +67,25 @@ export function withPileLength(r: Report, qty: number[], metres: number): number
 /** The rough per-m² estimate scales with the floor area. */
 export function withFloorArea(r: Report, qty: number[], area: number): number[] {
   return r.boq.map((row, i) => (row.material === "benchmark" ? (area > 0 ? area : row.qty) : qty[i]));
+}
+
+/** CAD change of one swap at the edited quantities; null when a product has no price. */
+export function swapCost(r: Report, sw: Swap, qty: number[]): number | null {
+  if (!sw.cost) return null;
+  return sw.cost.rows.reduce((a, [i, cad]) => a + (r.boq[i].qty ? (cad * qty[i]) / r.boq[i].qty : cad), 0);
+}
+
+/** Price change of the ticked swaps, and how many of them have no price. */
+export function swapsCost(r: Report, qty: number[], active: ActiveSwaps): { cad: number; unpriced: number } {
+  let cad = 0;
+  let unpriced = 0;
+  for (const sw of r.swaps)
+    if (active[sw.group] === sw.id) {
+      const c = swapCost(r, sw, qty);
+      if (c == null) unpriced++;
+      else cad += c;
+    }
+  return { cad, unpriced };
 }
 
 export interface StageLine {
@@ -99,7 +118,7 @@ export function lifeCycle(r: Report, qty: number[], a13: number, area: number): 
   return st.modules.map((m) => ({ id: m.id, label: m.label, kg: kg[m.id] ?? m.kg }));
 }
 
-export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts, picks: Record<number, number> = {}): string {
+export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts, picks: Record<number, number> = {}, stagesOn?: Set<string>): string {
   const kg = rowKg(r, qty, active, true, picks);
   const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const head = ["category", "assembly", "item", "qty", "unit", "material", "kgco2e", "status", "edited", "floor", "sheets", "pdf pages", "source", "note", "factor"];
@@ -125,6 +144,10 @@ export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Fac
   if (stages) {
     for (const s of stages.slice(1)) lines.push([`kgCO2e ${s.id} (${s.label.toLowerCase()})`, s.kg.toFixed(0)].map(cell).join(","));
     lines.push(["total kgCO2e A1-C4 (module D not counted)", sum(stages.map((s) => s.kg)).toFixed(0)].map(cell).join(","));
+    if (stagesOn) {
+      const on = stages.filter((s) => stagesOn.has(s.id));
+      lines.push([`total kgCO2e, ticked stages (${on.map((s) => s.id).join(" ")})`, sum(on.map((s) => s.kg)).toFixed(0)].map(cell).join(","));
+    }
   }
   return lines.join("\n");
 }

@@ -7,3 +7,7 @@ concrete,GUL/HSL 20 FA,concrete,"GU cement -> GUL cement + 20% fly ash (same str
 mineral_wool_batt,cellulose_dense_pack,equal_r,"Stone wool batts -> dense-pack cellulose (same R-value)","blown into closed cavities by an installer; check fire rating where A003 asks for NON-COMBUSTIBLE"
 fibreglass_batt,cellulose_dense_pack,equal_r,"Glass fibre batts -> dense-pack cellulose (same R-value)","blown into closed cavities by an installer"
 fibre_cement_cladding,vinyl_siding,same_qty,"Fibre cement -> vinyl siding","combustible: not allowed where A003 asks for NON-COMBUSTIBLE cladding"
+fibreglass_batt,mineral_wool_batt,equal_r,"Glass fibre batts -> stone wool batts (same R-value)","non-combustible; denser, better for sound"
+asphalt_shingles,steel_roofing,same_qty,"Asphalt shingles -> steel roof","longer service life (~40-60 yr vs 25-30 yr)"
+vinyl_siding,fibre_cement_cladding,same_qty,"Vinyl siding -> fibre cement","non-combustible"
+eps_insulation,xps_insulation,equal_r,"EPS foam -> XPS foam (same R-value)","thinner for the same R"

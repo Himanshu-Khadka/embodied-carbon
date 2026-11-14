@@ -1,6 +1,6 @@
 "use client";
 
-import { fmt } from "@/lib/format";
+import { fmt, money, signed } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
 import type { StageLine } from "@/lib/carbon";
 import type { Report, Status } from "@/lib/types";
@@ -22,8 +22,9 @@ interface Props {
   materials: Slice[];
   floors: Stop[]; // index 0 is the whole house
   byStatus: Record<Status, number>;
-  swaps: { label: string; factor: string; saved: number }[];
-  saved: number;
+  swaps: { label: string; factor: string; saved: number; cad: number | null }[]; // saved < 0: adds carbon
+  saved: number; // net of all swaps; negative = swaps added carbon
+  swapCad: number; // material price change of the priced swaps
   edits: number;
   top: { item: string; floor: string; kg: number; status: Status }[]; // largest rows first
 }
@@ -90,8 +91,8 @@ export function FinalReport(p: Props) {
                 <td>{p.area ? fmt(p.total / p.area) : "–"}</td>
               </tr>
               <tr>
-                <th>Saved by swaps (kgCO₂e)</th>
-                <td>{p.saved > 0 ? fmt(p.saved) : "–"}</td>
+                <th>Change from swaps (kgCO₂e)</th>
+                <td>{p.swaps.length ? signed(-p.saved) : "–"}</td>
               </tr>
               <tr>
                 <th>Measured from drawings</th>
@@ -171,7 +172,10 @@ export function FinalReport(p: Props) {
                   </span>
                 ))}
                 <span className="fr-line">
-                  <b>A1–C4 whole life: {fmt(p.stages.reduce((a, s) => a + s.kg, 0))} kgCO₂e</b>
+                  <b>
+                    Total of the stages above ({p.stages.map((s) => s.id.replace("-", "–")).join(", ")}):{" "}
+                    {fmt(p.stages.reduce((a, s) => a + s.kg, 0))} kgCO₂e
+                  </b>
                 </span>
                 A4–C4 use published default rates: truck transport (US EPA 2025), site waste, service lives over a{" "}
                 {R.stages.study_period_years}-year study period, site work, demolition and end-of-life routes (RICS Whole Life
@@ -200,10 +204,13 @@ export function FinalReport(p: Props) {
             {p.swaps.length
               ? p.swaps.map((s, i) => (
                   <span key={i} className="fr-line">
-                    {s.label}: saves {fmt(s.saved)} kgCO₂e ({s.factor})
+                    {s.label}: {s.saved >= 0 ? "lowers" : "raises"} carbon by {fmt(Math.abs(s.saved))} kgCO₂e
+                    {s.cad != null ? `, material ${money(s.cad)}` : ", no price on file"} ({s.factor})
                   </span>
                 ))
               : "None. The results use the materials shown on the drawings."}
+            {p.swaps.length > 0 &&
+              ` Prices are retail material prices checked 2026-11-14 (no labour); net ${money(p.swapCad)}.`}
           </dd>
           <dt>Not on the drawings</dt>
           <dd>

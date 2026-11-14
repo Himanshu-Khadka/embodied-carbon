@@ -86,9 +86,21 @@ export interface Swap {
   label: string;
   note: string;
   factor: string;
-  saved_kg: number;
+  saved_kg: number; // negative when the swap adds carbon
   saved_pct: number;
   rows: [number, number][]; // [BoQ row index, kgCO2e after the swap]
+  direction?: "lower" | "higher"; // engine version 21 on
+  cost?: SwapCost | null; // null: a product has no price on file
+}
+
+/** Material price change of a swap: retail, no labour (data/factors/costs.csv). */
+export interface SwapCost {
+  before_cad: number;
+  after_cad: number;
+  change_cad: number; // negative = cheaper
+  rows: [number, number][]; // [BoQ row index, CAD change at the drawing quantity]
+  basis: string;
+  sources: string[];
 }
 
 export interface Gap {

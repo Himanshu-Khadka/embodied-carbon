@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boqCsv, rowKg, summarize, withFloorArea, withPileLength, lifeCycle } from "@/lib/carbon";
+import { boqCsv, rowKg, summarize, withFloorArea, withPileLength, lifeCycle, swapCost, swapsCost } from "@/lib/carbon";
 import { report } from "./fixture";
 
 describe("carbon maths", () => {
@@ -79,5 +79,24 @@ describe("carbon maths", () => {
     expect(kg.B4).toBeCloseTo(400);
     expect(kg["C1-C4"]).toBeCloseTo(160 + 120 + 340);
     expect(lifeCycle(report(), qty, 1600, 100)).toBeNull();
+  });
+
+  it("scales a swap's price change with the edited quantity", () => {
+    const r = report();
+    r.swaps[0].cost = { before_cad: 100, after_cad: 40, change_cad: -60, rows: [[1, -60]], basis: "", sources: [] };
+    const qty = r.boq.map((b) => b.qty);
+    expect(swapCost(r, r.swaps[0], qty)).toBe(-60);
+    qty[1] = 40; // XPS doubled
+    expect(swapCost(r, r.swaps[0], qty)).toBe(-120);
+    expect(swapsCost(r, qty, { xps: "xps_eps" })).toEqual({ cad: -120, unpriced: 0 });
+    r.swaps[0].cost = null;
+    expect(swapsCost(r, qty, { xps: "xps_eps" })).toEqual({ cad: 0, unpriced: 1 });
+  });
+
+  it("reports a swap that adds carbon as a negative saving", () => {
+    const r = report();
+    r.swaps[0].rows = [[1, 260]]; // XPS row 200 -> 260
+    const s = summarize(r, r.boq.map((b) => b.qty), { xps: "xps_eps" }, false);
+    expect(s.saved).toBeCloseTo(-60);
   });
 });

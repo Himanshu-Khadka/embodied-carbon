@@ -51,6 +51,8 @@ button, input, select { font: inherit; color: inherit; }
 .nowrap { white-space: nowrap; }
 .r { text-align: right; }
 .good { color: var(--good); }
+.bad { color: var(--danger); }
+.plain tr.off td { color: var(--ink-3); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .btn { border: 1px solid var(--ink); background: var(--paper); border-radius: 2px; padding: 5px 12px; cursor: pointer; font-weight: 500; }
