@@ -10,10 +10,16 @@ services:
       # wall model: off (0) by default because its training data is
       # non-commercial. auto = use it on non-CMHC sets (demos only).
       EC_WALLNET: ${EC_WALLNET:-0}
+      # HTTPS between the web app and the engine. Make the pair once on the VPS
+      # (see web/README.md, "Encrypt the engine link"); unset = plain HTTP.
+      ENGINE_TLS_CERT: ${ENGINE_TLS_CERT:-}
+      ENGINE_TLS_KEY: ${ENGINE_TLS_KEY:-}
     ports:
       - "8710:8000"
     volumes:
       - engine-cache:/app/data/out
+      # TLS certificate + key made on the VPS; never in git or the image
+      - /root/ec-tls:/app/tls:ro
       # wall model (wallnet.onnx), copied to the VPS by hand: kept out of the
       # public image (trained on non-commercial + CMHC data). Missing = rule only.
       - /root/ec-models:/app/models:ro

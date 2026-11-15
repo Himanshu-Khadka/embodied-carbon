@@ -10,4 +10,5 @@ COPY src ./src
 COPY data ./data
 RUN uv sync --frozen --no-default-groups
 EXPOSE 8000
-CMD ["uv", "run", "--no-sync", "uvicorn", "embodied_carbon.web:app", "--host", "0.0.0.0", "--port", "8000"]
+# HTTPS when ENGINE_TLS_CERT/ENGINE_TLS_KEY are set (see deploy/engine.compose.yml); JSON logs to stdout
+CMD ["uv", "run", "--no-sync", "python", "-m", "embodied_carbon.serve"]

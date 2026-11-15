@@ -1,4 +1,9 @@
-"""Lower-carbon swaps, ranked by kgCO2e saved on this house (Phase 5).
+"""Material swaps, ranked by kgCO2e saved on this house (Phase 5).
+
+Swaps that raise the carbon are kept too (listed last), so the user sees
+both ways. Each swap also carries the material price change where both
+products have a retail price in data/factors/costs.csv (an estimate:
+material only, no labour, checked on the date given).
 
 Each swap in data/factors/swaps.csv replaces one material with another
 that has its own EPD:
@@ -17,6 +22,21 @@ from embodied_carbon.concrete import load_factors as load_concrete
 from embodied_carbon.envelope import load_factors
 
 SWAPS_CSV = Path(__file__).resolve().parents[2] / "data/factors/swaps.csv"
+COSTS_CSV = SWAPS_CSV.with_name("costs.csv")
+
+
+def load_costs(path=COSTS_CSV):
+    with open(path, newline="") as f:
+        return {r["material"]: r for r in csv.DictReader(f)}
+
+
+def units_bought(row, swap, factors):
+    """How many priced units (m2 at RSI 1, or m2) the row holds, or None."""
+    if swap["basis"] == "equal_r":
+        return row["qty"] / float(factors[swap["from"]]["declared_volume_m3"])
+    if swap["basis"] == "same_qty" and row["unit"] == "m2":
+        return row["qty"]
+    return None
 
 
 def load_swaps(path=SWAPS_CSV):
@@ -44,13 +64,17 @@ def new_kg(row, swap, factors, mixes):
 
 
 def rank_swaps(boq, total_kg):
-    """[{label, saved_kg, ...}] best first; only swaps that apply here."""
-    factors, mixes = load_factors(), load_concrete()
+    """[{label, saved_kg, ...}] best first, carbon raisers last; only swaps
+    that apply here. saved_kg < 0 means the swap adds carbon."""
+    factors, mixes, costs = load_factors(), load_concrete(), load_costs()
     results = []
     for swap in load_swaps():
         before = after = 0.0
         rows = []
         source = None
+        old_price, new_price = costs.get(swap["from"]), costs.get(swap["to"])
+        units = 0.0 if old_price and new_price else None
+        cost_rows = []  # [BoQ row index, CAD change], so edits can rescale it
         for i, row in enumerate(boq):
             kg, factor = new_kg(row, swap, factors, mixes)
             if kg is None:
@@ -59,8 +83,26 @@ def rank_swaps(boq, total_kg):
             after += kg
             rows.append([i, kg])  # BoQ row index, its kgCO2e after the swap
             source = factor
-        if not rows or after >= before:
+            n = units_bought(row, swap, factors)
+            units = None if n is None or units is None else units + n
+            if units is not None:
+                cost_rows.append([i, n * (float(new_price["cad"]) - float(old_price["cad"]))])
+        if not rows or after == before:
             continue
+        cost = None
+        if units is not None:
+            cost = {
+                "before_cad": units * float(old_price["cad"]),
+                "after_cad": units * float(new_price["cad"]),
+                "change_cad": units * (float(new_price["cad"]) - float(old_price["cad"])),
+                "rows": cost_rows,
+                "basis": f"material only, no labour; {units:.0f} {old_price['per']}",
+                "sources": [
+                    f"{p['product']}: ${p['price']} at {p['retailer']} ({p['url']}), "
+                    f"checked {p['checked']}" + (f"; {p['note']}" if p["note"] else "")
+                    for p in (old_price, new_price)
+                ],
+            }
         results.append(
             {
                 "id": f"{swap['from']}->{swap['to']}",
@@ -71,6 +113,8 @@ def rank_swaps(boq, total_kg):
                 "after_kg": after,
                 "saved_kg": before - after,
                 "saved_pct": (before - after) / total_kg,
+                "direction": "lower" if after < before else "higher",
+                "cost": cost,  # None when either product has no price on file
                 "note": swap["note"],
                 "factor": (
                     f"{source.get('source')}, {source.get('epd_id')}, "

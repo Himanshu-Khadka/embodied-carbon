@@ -12,7 +12,7 @@ export const maxDuration = 300;
 const noStore = { "cache-control": "no-store" };
 
 export async function POST(req: Request) {
-  const caller = authorize(req);
+  const caller = await authorize(req);
   if (caller instanceof Response) return caller;
   const body = await req.json().catch(() => undefined);
   if (body === undefined)

@@ -8,8 +8,11 @@ then start the front end (see web/README.md).
 
 import hmac
 import json
+import logging
 import os
 import tempfile
+import time
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
@@ -28,12 +31,29 @@ TOKEN = os.environ.get("ENGINE_TOKEN", "")
 app = FastAPI(title="Embodied carbon takeoff engine", docs_url=None, redoc_url=None)
 
 
+log = logging.getLogger("engine")
+
+
 @app.middleware("http")
 async def check_token(request: Request, call_next):
+    """Refuse calls without the token, and log every call as one JSON line."""
+    start = time.monotonic()
+    rid = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:12]
     given = request.headers.get("x-engine-token", "")
     if TOKEN and not hmac.compare_digest(given.encode(), TOKEN.encode()):
-        return JSONResponse({"detail": "wrong engine token"}, status_code=401)
-    return await call_next(request)
+        response = JSONResponse({"detail": "wrong engine token"}, status_code=401)
+    else:
+        response = await call_next(request)
+    response.headers["x-request-id"] = rid
+    fields = {
+        "rid": rid,
+        "method": request.method,
+        "path": request.url.path,  # no query: it can carry builder profiles
+        "status": response.status_code,
+        "ms": round((time.monotonic() - start) * 1000),
+    }
+    log.info("request", extra={"fields": fields})
+    return response
 
 
 def sample_sets():
@@ -121,3 +141,63 @@ def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = "", piles: 
                 422, f"could not read this drawing set: {type(e).__name__}: {e}"
             ) from e
     return with_profile(data, profile, piles)
+
+
+# ------------------------------------------------------- material lists
+# Anything that is not a house drawing set: a deck, a slab, a garage, an
+# addition or a renovation, entered as a list of materials (items.py).
+
+MAX_ITEMS = 500
+
+
+@app.get("/api/items/catalogue")
+def items_catalogue():
+    from embodied_carbon import items
+
+    return {"materials": items.catalogue(), "templates": items.templates()}
+
+
+@app.post("/api/items/template")
+async def items_template(request: Request):
+    from embodied_carbon import items
+
+    body = await json_body(request)
+    try:
+        rows = items.template_rows(str(body.get("id", "")), body.get("params") or {})
+    except items.Gap as g:
+        raise HTTPException(400, f"{g.reason}: {g.action}") from g
+    return {"rows": rows}
+
+
+@app.post("/api/items")
+async def items_estimate(request: Request):
+    """Body: {"name": str, "floor_area_m2": number|null, "items": [...]}; see items.py."""
+    from embodied_carbon import items
+
+    body = await json_body(request)
+    rows = body.get("items")
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(400, "send at least one row in items")
+    if len(rows) > MAX_ITEMS:
+        raise HTTPException(400, f"at most {MAX_ITEMS} rows per estimate")
+    if not all(isinstance(r, dict) for r in rows):
+        raise HTTPException(400, "each row must be an object")
+    name = str(body.get("name") or "Material list").strip()[:120] or "Material list"
+    area = body.get("floor_area_m2")
+    try:
+        area = float(area) if area not in (None, "") else None
+    except (TypeError, ValueError) as e:
+        raise HTTPException(400, "floor_area_m2 must be a number") from e
+    if area is not None and not (0 < area < 1e6):
+        area = None
+    return items.estimate(rows, name, area)
+
+
+async def json_body(request: Request):
+    try:
+        body = await request.json()
+    except ValueError as e:
+        raise HTTPException(400, "send JSON") from e
+    if not isinstance(body, dict):
+        raise HTTPException(400, "send a JSON object")
+    return body

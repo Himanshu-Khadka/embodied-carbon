@@ -531,7 +531,9 @@ def compare():
                     print(f"  {pdf.stem} page {index + 1} mode {mode}: {e}")
             rule, model = rows
             diff = f"{(model - rule) / rule:+.0%}" if rule and model else "-"
-            fmt = lambda v: f"{v:.1f}" if v else "-"
+            def fmt(v):
+                return f"{v:.1f}" if v else "-"
+
             print(
                 f"{pdf.stem.split('_Drawings')[0]:<34}{view.split()[0]:<8}{fmt(rule):>8}{fmt(model):>9}{diff:>7}"
             )

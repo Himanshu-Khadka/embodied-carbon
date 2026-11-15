@@ -23,3 +23,8 @@ export function tidy(text: string): string {
 export function note(text: string): string {
   return tidy(text.replace(/NOT ON DRAWINGS/g, "not on drawings")).replace(/^not on drawings/, "Not on drawings");
 }
+
+/** "XPS foam -> EPS foam": a real arrow. The old font drew "->" as one; IBM Plex doesn't. */
+export function arrows(text: string): string {
+  return text.replace(/\s*->\s*/g, " → ");
+}

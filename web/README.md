@@ -18,6 +18,44 @@ npm run dev        # http://localhost:3000
 
 `ENGINE_URL` tells the front end where the engine is (default `http://127.0.0.1:8000`).
 
+## Accounts
+
+Real accounts live in MySQL (Hostinger includes MySQL/MariaDB with the web plan, on the same
+machine as the site, so no extra service or bill). Passwords are hashed with scrypt; the session
+cookie holds a random token and the database keeps only its SHA-256.
+
+| Env var | What it does |
+|---|---|
+| `DATABASE_URL` | `mysql://user:password@host:3306/database`. Turns accounts on. |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | The same thing in parts, instead of `DATABASE_URL`. Easier when the password has `@ # /` in it. `DB_HOST` (default `127.0.0.1`) and `DB_PORT` (3306) only if different. |
+| `APP_URL` | `https://your-site`, used in emailed links (required in production). |
+| `SMTP_URL`, `MAIL_FROM` | Outgoing email for reset and email-check links, e.g. `smtps://user:pw@smtp.hostinger.com:465`. Without it, reset by email is off. |
+| `SIGNUP` | `open` (default) or `closed`. |
+| `AUTH_DISABLED` | `1` opens a production site with no database to everyone. Never on a public site. |
+| `DB_MIGRATE_ON_START` | `0` stops the server applying migrations at start; run `npm run db:migrate` yourself. |
+
+On Hostinger: hPanel, Websites, the site, Node.js, Environment variables. Add `DB_NAME` and `DB_USER`
+(both look like `u123456789_name`, shown under Databases), `DB_PASSWORD` and `APP_URL`, then redeploy.
+The tables are made on the first start. If the database does not answer, the site stays up and the
+sign-in page and `/api/health` say why (wrong password, wrong name, host not reachable).
+
+Without a database: the old `AUTH_USERS` gate still works if set; otherwise development is open
+and production refuses everyone. Limits: 8 wrong passwords per email or 30 per address in 15
+minutes, 5 sign-ups per address per hour, 3 reset emails per email per hour.
+
+Settings (`/settings`): profile, password, report defaults (jurisdiction; screw pile length used
+only where the drawings leave it out), API keys, signed-in devices, delete account.
+
+Saved projects: every report a signed-in user gets is stored (gzipped engine JSON) and listed on the
+start page, so it opens again without re-reading the PDF. Edits and swaps are not saved yet. The free
+plan keeps the newest 100 (`lib/plans.ts`).
+
+Schema changes are numbered files in `db/migrations/`; the server applies new ones when it starts.
+
+Local database: `docker run -d -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=carbon -p 3306:3306 mysql:8.4`,
+then `DATABASE_URL=mysql://root:pw@127.0.0.1:3306/carbon npm run dev`. Database tests run when
+`TEST_DATABASE_URL` points at an empty database (CI does this).
+
 ## Public API
 
 For other apps and AI tools. Signed-in users make a key on `/developers`.
@@ -29,9 +67,11 @@ For other apps and AI tools. Signed-in users make a key on `/developers`.
 - `POST /api/mcp`: MCP server (tools `estimate_embodied_carbon`, `explain_method`).
 - `public/carbon-ledger-mcp.mjs`: local MCP server for PDFs on your own computer (stdio, no packages).
 
-Keys are signed, not stored (no database yet). Env vars on the host:
+With accounts (`DATABASE_URL`), keys are stored as SHA-256 hashes; each user makes, names and revokes
+them in Settings, and deleting the account kills its keys. Without a database, keys are signed instead
+(old setup). Env vars on the host:
 
-- `API_KEY_SECRET`: signs keys (16+ characters, `openssl rand -hex 32`). Falls back to `AUTH_SECRET`.
+- `API_KEY_SECRET`: (no-database setup only) signs keys (16+ characters, `openssl rand -hex 32`). Falls back to `AUTH_SECRET`.
   No secret = API off. Changing it revokes every key.
 - `API_KEYS_REVOKED`: comma-separated key ids to block (the id is shown when the key is made).
 - `API_RATE_PER_HOUR`: estimates per key per hour (default 30).
@@ -41,16 +81,50 @@ Keys are signed, not stored (no database yet). Env vars on the host:
 ## Test
 
 ```sh
-npm test           # maths + API routes, no engine needed
+npm run lint
 npm run typecheck
+npm test           # maths, API routes, security rules, engine TLS; no engine needed
 ```
+
+## Security
+
+- **Headers** (`lib/security.ts`, `next.config.ts`): every page gets a Content Security Policy with a fresh
+  script nonce, so only our own scripts run; framing is blocked; HSTS in production.
+- **CSRF** (`proxy.ts`): a form post or fetch that changes something must come from a page on this site
+  (checked with the `Origin` header). API-key routes skip this because they don't use cookies.
+- **Logs** (`lib/log.ts`): one JSON line per event. Fields named like passwords, tokens or keys are
+  replaced with `[redacted]`. `LOG_LEVEL=debug|info|warn|error`.
+- **Engine link**: HTTPS with the engine's own certificate pinned (below).
+
+### Encrypt the engine link
+
+The engine runs on a VPS that has no domain of its own, so it uses a self-signed certificate and the web
+app trusts exactly that certificate (pinning). Once, on the VPS:
+
+```sh
+mkdir -p /root/ec-tls && cd /root/ec-tls
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
+  -keyout engine.key -out engine.crt -subj "/CN=carbon-engine" \
+  -addext "subjectAltName=IP:<vps ip>"
+chmod 600 engine.key
+base64 -w0 engine.crt; echo     # copy this line for ENGINE_CA
+```
+
+Then:
+
+1. Engine (VPS Docker project env): `ENGINE_TLS_CERT=/app/tls/engine.crt`, `ENGINE_TLS_KEY=/app/tls/engine.key`, redeploy.
+2. Website env: `ENGINE_URL=https://<vps ip>:8710`, `ENGINE_CA=<the base64 line>`, redeploy.
+3. `/api/health` on the website should answer `"ok": true`. The certificate is public; the key never leaves the VPS.
+
+Renew before the 825 days run out by repeating the steps.
 
 ## Host
 
 Live setup (Hostinger):
 
 - Front end: Node.js website on the Business plan, built from this `web/`
-  folder. Env vars: `ENGINE_URL=http://<vps ip>:8710`, `ENGINE_TOKEN=<secret>`.
+  folder. Env vars: `ENGINE_URL=https://<vps ip>:8710`, `ENGINE_TOKEN=<secret>`, `ENGINE_CA=<cert>`,
+  optional `APP_URL=https://<public site>` (extra allowed origin for the CSRF check).
 - Engine: Docker on the VPS from `deploy/engine.compose.yml`, image
   `ghcr.io/himanshu-khadka/embodied-carbon-engine` built by
   `.github/workflows/engine-image.yml` on every push. Same `ENGINE_TOKEN`.

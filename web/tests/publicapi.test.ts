@@ -35,24 +35,24 @@ afterEach(() => {
 });
 
 describe("api keys", () => {
-  it("reads back its own keys and rejects tampered, revoked and orphaned ones", () => {
+  it("reads back its own keys and rejects tampered, revoked and orphaned ones", async () => {
     setup();
     const { key, id } = makeKey("ana");
-    expect(readKey(key)).toEqual({ user: "ana", keyId: id });
-    expect(readKey(key.replace(/.$/, (c) => (c === "A" ? "B" : "A")))).toBeNull();
-    expect(readKey("cl_nonsense")).toBeNull();
+    expect(await readKey(key)).toEqual({ user: "ana", keyId: id });
+    expect(await readKey(key.replace(/.$/, (c) => (c === "A" ? "B" : "A")))).toBeNull();
+    expect(await readKey("cl_nonsense")).toBeNull();
     vi.stubEnv("API_KEYS_REVOKED", `zzz, ${id}`);
-    expect(readKey(key)).toBeNull();
+    expect(await readKey(key)).toBeNull();
     vi.stubEnv("API_KEYS_REVOKED", "");
     vi.stubEnv("AUTH_USERS", `bob:${hashPassword("pw")}`);
-    expect(readKey(key)).toBeNull(); // user removed -> all their keys stop
+    expect(await readKey(key)).toBeNull(); // user removed -> all their keys stop
   });
 
-  it("a session cookie is not an API key (different signing context)", () => {
+  it("a session cookie is not an API key (different signing context)", async () => {
     setup();
     const { key } = makeKey("ana");
     vi.stubEnv("API_KEY_SECRET", "another-secret-long-enough");
-    expect(readKey(key)).toBeNull(); // new secret revokes old keys
+    expect(await readKey(key)).toBeNull(); // new secret revokes old keys
   });
 
   it("the API is off without a secret", async () => {

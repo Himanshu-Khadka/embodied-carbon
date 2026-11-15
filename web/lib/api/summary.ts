@@ -14,6 +14,8 @@ export interface Summary {
   floor_area_m2: number;
   kgco2e_per_m2: number | null;
   range_kgco2e: { low: number; high: number } | null;
+  // A1-A3 (the total above) plus A4-C4 at published default rates; module D not counted
+  life_cycle_kgco2e: { stages: Record<string, number>; whole_life: number; study_period_years: number } | null;
   assumed_share: number;
   by_element: Record<string, number>;
   by_floor: Record<string, number> | null;
@@ -64,6 +66,13 @@ export function summarize(r: Report): Summary {
     floor_area_m2: r2(r.floor_area_m2),
     kgco2e_per_m2: r.intensity == null ? null : r2(r.intensity),
     range_kgco2e: r.range ? { low: r0(r.range.low_kg), high: r0(r.range.high_kg) } : null,
+    life_cycle_kgco2e: r.stages
+      ? {
+          stages: Object.fromEntries(r.stages.modules.map((m) => [m.id, r0(m.kg)])),
+          whole_life: r0(r.stages.total_kg),
+          study_period_years: r.stages.study_period_years,
+        }
+      : null,
     assumed_share: r2(r.assumed_share),
     by_element: round(r.categories ?? {}),
     by_floor: r.by_floor ? round(r.by_floor) : null,
@@ -83,9 +92,11 @@ export function summarize(r: Report): Summary {
     })),
     gaps: (r.gaps ?? []).map((g) => ({ missing: g.lost, reason: g.reason, ...(g.action ? { action: g.action } : {}) })),
     not_counted: r.not_counted ?? [],
-    read_by: r.engine === "hybrid" ? "drawing rules, AI filled gaps" : "drawing rules",
+    read_by: r.kind === "list" ? "material list" : r.engine === "hybrid" ? "drawing rules, AI filled gaps" : "drawing rules",
     engine_version: r.version,
     ai_cost_usd: r.api?.cost_usd ?? 0,
-    note: "Estimate from the drawings. assumed_share is the part of the total that rests on typical values, not on the drawings; gaps lists what could not be read.",
+    note: r.kind === "list"
+      ? "Estimate from the material list as sent. assumed_share is the part of the total that used a default (named on the row); gaps lists rows that could not be counted."
+      : "Estimate from the drawings. assumed_share is the part of the total that rests on typical values, not on the drawings; gaps lists what could not be read.",
   };
 }

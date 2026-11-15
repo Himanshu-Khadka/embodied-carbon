@@ -46,3 +46,15 @@ filterwarnings = ["ignore:builtin type .* has no __module__:DeprecationWarning"]
 # rapidocr asks for opencv-python, which needs desktop GL libraries the
 # engine's slim image doesn't have; the headless build provides the same cv2.
 override-dependencies = ["opencv-python; sys_platform == 'never'"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["notebooks", "deploy"]
+
+[tool.ruff.lint]
+# errors, pyflakes, warnings, common bugs, modern syntax, import order
+select = ["E", "F", "W", "B", "UP", "I"]
+ignore = [
+    "E501", # long lines: geometry tables read better unwrapped
+    "B905", # zip(strict=): most zips here pair lists built together
+]

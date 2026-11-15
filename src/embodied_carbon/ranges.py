@@ -23,6 +23,7 @@ rows the drawings leave open; anything the drawings name wins.
 
 from embodied_carbon.envelope import load_factors
 from embodied_carbon.piles import mass_kg, resize_report
+from embodied_carbon.stages import life_cycle
 from embodied_carbon.substitutions import rank_swaps
 
 # role -> (basis, {material: label}); first material is not special
@@ -131,6 +132,8 @@ def retotal(data, boq, factors, **extra):
     if data.get("floor_area_m2"):
         out["intensity"] = total / data["floor_area_m2"]
     out["range"] = carbon_range(out, factors)
+    if "stages" in data:  # A4-C4 follow the new rows
+        out["stages"] = life_cycle(boq, data.get("floor_area_m2"))
     return out
 
 

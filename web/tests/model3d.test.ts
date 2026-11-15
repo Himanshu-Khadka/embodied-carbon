@@ -1,0 +1,235 @@
+import { describe, expect, it } from "vitest";
+import { buildModel, edgeDistance, grow, metresPerPx, overlap, partIs, partRows, placeOn, type Pt, roofForm, roofTriangles } from "@/lib/model3d";
+import type { Plan, Report } from "@/lib/types";
+import { report } from "./fixture";
+
+// 100 px square drawn clockwise on screen, 40 m round: 0.1 m per px, 10 m x 10 m
+function plan(storey: string, height = 2.7, size = 100, at?: [number, number]): Plan {
+  return {
+    image: "",
+    width: 200,
+    height: 200,
+    outline: [
+      [0, 0],
+      [size, 0],
+      [size, size],
+      [0, size],
+    ],
+    faces: [],
+    title: `${storey} plan`,
+    floor: storey.toUpperCase(),
+    storey,
+    perimeter_m: (size / 100) * 40,
+    floor_area_m2: 100,
+    height_m: height,
+    height_source: "",
+    interior_m: 5,
+    // image px = page pt here (zoom 1); 0.1 m per pt
+    ...(at ? { origin_pt: at, zoom: 1 } : {}),
+    walls: [
+      { id: `${storey}-0`, kind: "exterior", type: "W1", line: [0, 0, size, 0], length_m: 10 },
+      { id: `${storey}-1`, kind: "interior", type: "P1", line: [50, 0, 50, 50], length_m: 5, thickness_mm: 140 },
+    ],
+  };
+}
+
+function house(plans: Plan[], slope = "6:12", rise = 6): Report {
+  return { ...report(), plans, roof: { rise_per_12: rise, slope, overhang_m: 0.3 } };
+}
+
+const square = (x0: number, z0: number, s: number): Pt[] => [
+  [x0, z0],
+  [x0 + s, z0],
+  [x0 + s, z0 + s],
+  [x0, z0 + s],
+];
+
+describe("3D model from the takeoff", () => {
+  it("scales the plan with the measured perimeter", () => {
+    expect(metresPerPx(plan("Main"))).toBeCloseTo(0.1);
+  });
+
+  it("stacks storeys at the measured heights, bottom up", () => {
+    const m = buildModel(house([plan("Second", 2.5), plan("Main", 3)]));
+    const walls = m.parts.filter((p) => p.kind === "wall");
+    expect(walls.filter((w) => w.storey === "Main").every((w) => w.y0 === 0)).toBe(true);
+    expect(walls.filter((w) => w.storey === "Second").every((w) => w.y0 === 3)).toBe(true);
+    const roof = m.parts.find((p) => p.kind === "roof")!;
+    // eaves drop below the wall top by the overhang at the slope: 5.5 - 0.3 x 6/12
+    expect(roof.y0).toBeCloseTo(5.35);
+    expect(m.parts.filter((p) => p.kind === "slab")).toHaveLength(2);
+  });
+
+  it("keeps walls in metres; outside walls thicken inwards", () => {
+    const m = buildModel(house([plan("Main")]));
+    const ext = m.parts.find((p) => p.kind === "wall" && p.exterior);
+    if (ext?.kind !== "wall") throw new Error("no wall");
+    expect(ext.a).toEqual([-5, -5]);
+    expect(ext.b).toEqual([5, -5]);
+    expect(ext.inward[1]).toBeGreaterThan(0);
+    expect(ext.element).toBe("walls");
+    const int = m.parts.find((p) => p.kind === "wall" && !p.exterior);
+    if (int?.kind !== "wall") throw new Error("no wall");
+    expect(int.t).toBeCloseTo(0.14);
+    expect(int.group).toBe("0|interior|P1");
+    expect(int.element).toBe("interiors");
+  });
+
+  it("stacks an upper floor where the sheet puts it", () => {
+    // second floor is 6 m wide, drawn 2 m in from the main floor's left side on its sheet
+    const main = plan("Main", 3, 100, [100, 100]);
+    const second = plan("Second", 2.5, 60, [120, 100]);
+    const m = buildModel(house([main, second]));
+    const s0 = m.parts.find((p) => p.kind === "slab" && p.storey === "Main");
+    const s1 = m.parts.find((p) => p.kind === "slab" && p.storey === "Second");
+    if (s0?.kind !== "slab" || s1?.kind !== "slab") throw new Error("no slabs");
+    expect(s1.poly[0][0] - s0.poly[0][0]).toBeCloseTo(2);
+    expect(s1.poly[0][1] - s0.poly[0][1]).toBeCloseTo(0);
+    expect(m.notes.join(" ")).not.toMatch(/elsewhere on its sheet/);
+  });
+
+  it("finds the best fit when the sheet places the floor off the one below", () => {
+    const lower = square(0, 0, 10);
+    const upper = square(0, 0, 6);
+    // the sheet would put it 30 m away: fit by a shared corner instead
+    const fit = placeOn(upper, lower, [30, 0]);
+    expect(fit.how).toBe("fit");
+    expect(overlap(upper.map(([x, z]) => [x + fit.offset[0], z + fit.offset[1]] as Pt), lower)).toBeCloseTo(1);
+  });
+
+  it("measures overlap and distance to the outline", () => {
+    expect(overlap(square(5, 0, 10), square(0, 0, 10))).toBeCloseTo(0.5, 1);
+    expect(edgeDistance([5, 5], square(0, 0, 10))).toBeCloseTo(5);
+    expect(grow(square(0, 0, 10), 0.5)[0][0]).toBeCloseTo(-0.5);
+  });
+
+  it("roofs the top floor's own outline plus the overhang", () => {
+    const m = buildModel(house([plan("Main")], "6:12 hip"));
+    const roof = m.parts.find((p) => p.kind === "roof");
+    if (roof?.kind !== "roof") throw new Error("no roof");
+    expect(roof.form).toBe("hip");
+    expect(Math.min(...roof.poly.map((q) => q[0]))).toBeCloseTo(-5.3);
+    // hip peak above the wall top: half of 10.6 m at 6:12, less the eave drop
+    expect(roof.peak).toBeCloseTo(2.5, 1);
+  });
+
+  it("follows an L-shaped top floor with a hipped roof", () => {
+    const L: Pt[] = [
+      [0, 0],
+      [10, 0],
+      [10, 4],
+      [4, 4],
+      [4, 10],
+      [0, 10],
+    ];
+    const tris = roofTriangles(L, 0, 12, "hip");
+    const ys = tris.filter((_, i) => i % 3 === 1);
+    expect(Math.max(...ys)).toBeCloseTo(2, 1); // 4 m wide wings at 12:12
+    // nothing over the missing corner of the L
+    for (let i = 0; i < tris.length; i += 3) expect(tris[i] > 4.01 && tris[i + 2] > 4.01).toBe(false);
+  });
+
+  it("draws a gable on a rectangle when the drawings say gable", () => {
+    const m = buildModel(house([plan("Main")], "4:12 (page 5), gable ASSUMED", 4));
+    const roof = m.parts.find((p) => p.kind === "roof");
+    expect(roof?.kind === "roof" && roof.form).toBe("gable");
+  });
+
+  it("reads the roof form from the slope text", () => {
+    expect(roofForm("4:12 (page 5), gable ASSUMED")).toBe("gable");
+    expect(roofForm("5:12 hip")).toBe("hip");
+    expect(roofForm("2:12 shed roof")).toBe("shed");
+    expect(roofForm("6:12")).toBeUndefined();
+  });
+
+  it("draws the roof flat when no slope was read", () => {
+    const m = buildModel(house([plan("Main")], "flat", 0));
+    const roof = m.parts.find((p) => p.kind === "roof");
+    expect(roof?.kind === "roof" && roof.form).toBe("flat");
+    expect(m.notes.join(" ")).toMatch(/flat/);
+  });
+
+  it("gives each part the element and floor its carbon rows use", () => {
+    const r = house([plan("Main"), plan("Second")]);
+    r.boq = [
+      { category: "Concrete", assembly: "F1", item: "slab", qty: 10, unit: "m3", material: "concrete_25", kgco2e: 1000, status: "measured", floor: "Foundation" },
+      { category: "Upper floors", assembly: "F2", item: "joists", qty: 10, unit: "m", material: "i_joist", kgco2e: 300, status: "measured", floor: "Second" },
+      { category: "Roof", assembly: "R1", item: "truss", qty: 10, unit: "m", material: "lumber", kgco2e: 200, status: "measured", floor: "Roof" },
+    ];
+    const m = buildModel(r);
+    const ground = m.parts.find((p) => p.id === "slab-0")!;
+    const upper = m.parts.find((p) => p.id === "slab-1")!;
+    const roof = m.parts.find((p) => p.kind === "roof")!;
+    expect(partRows(r, ground)).toEqual([0]);
+    expect(partRows(r, upper)).toEqual([1]);
+    expect(partRows(r, roof)).toEqual([2]);
+    expect(partIs(m.parts.find((p) => p.kind === "wall" && p.exterior)!, "openings", false)).toBe(true);
+  });
+
+  it("gives no walls to a storey inside the roof", () => {
+    const m = buildModel(house([plan("Main"), plan("Second", 0)]));
+    expect(m.parts.some((p) => p.kind === "wall" && p.storey === "Second")).toBe(false);
+    expect(m.notes.join(" ")).toMatch(/inside the roof/);
+  });
+
+  it("builds nothing without plans", () => {
+    expect(buildModel(report()).parts).toHaveLength(0);
+  });
+});
+
+describe("roof heights", () => {
+  it("keeps the wings of a U at their own ridge height", () => {
+    const U: Pt[] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [6, 10],
+      [6, 4],
+      [4, 4],
+      [4, 10],
+      [0, 10],
+    ];
+    expect(edgeDistance([2, 5], U)).toBeCloseTo(2);
+    expect(edgeDistance([2, 4], U)).toBeCloseTo(2);
+    expect(edgeDistance([5, 2], U)).toBeCloseTo(2);
+  });
+});
+
+describe("windows and doors", () => {
+  it("cuts each opening the plan shows into the outside wall it sits in", () => {
+    const main = plan("Main", 2.7);
+    main.openings = [
+      { kind: "window", line: [20, 0, 32, 0], height_m: 1.219, sill_m: 0.881, height_read: true },
+      { kind: "door", line: [60, 0, 69, 0], height_m: 2.03, sill_m: 0, height_read: false },
+    ];
+    const m = buildModel(house([main]));
+    const wall = m.parts.find((p) => p.kind === "wall" && p.exterior);
+    if (wall?.kind !== "wall") throw new Error("no wall");
+    expect(wall.holes).toHaveLength(2);
+    expect(wall.holes[0].u0).toBeCloseTo(2);
+    expect(wall.holes[0].u1).toBeCloseTo(3.2);
+    expect(wall.holes[0].v0).toBeCloseTo(0.881);
+    expect(wall.holes[1].v0).toBe(0);
+    const ops = m.parts.filter((p) => p.kind === "opening");
+    expect(ops.map((p) => p.kind === "opening" && p.type)).toEqual(["window", "door"]);
+    expect(ops.every((p) => p.element === "openings" && p.floor === "Main")).toBe(true);
+    expect(partIs(ops[0], "openings")).toBe(true);
+    expect(m.notes.join(" ")).toMatch(/2 windows and doors placed/);
+  });
+
+  it("says so when a result has no window positions", () => {
+    const m = buildModel(house([plan("Main")]));
+    expect(m.notes.join(" ")).toMatch(/no window positions/);
+  });
+});
+
+describe("gable roof", () => {
+  it("closes the gable ends with wall up to the ridge", () => {
+    const m = buildModel(house([plan("Main")], "4:12 gable", 4));
+    const g = m.parts.find((p) => p.kind === "gable");
+    if (g?.kind !== "gable") throw new Error("no gable");
+    // 10 m wide, 5 m run at 4:12 = 1.667 m high: 2 x half x 10 x 1.667
+    expect(g.area).toBeCloseTo(16.67, 1);
+    expect(g.element).toBe("walls");
+  });
+});

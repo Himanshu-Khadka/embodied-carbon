@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { TopBar } from "@/components/TopBar";
 
 // API page: make a key, then copy one of the setups below.
 
@@ -32,7 +34,11 @@ export default function Developers() {
 
   async function create() {
     setError("");
-    const res = await fetch("/api/keys", { method: "POST" }).catch(() => null);
+    const res = await fetch("/api/keys", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "API key" }),
+    }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (res?.ok) setMade({ key: data.key, id: data.id });
     else setError(data.detail ?? "Could not make a key.");
@@ -42,25 +48,20 @@ export default function Developers() {
 
   return (
     <>
-      <div className="topbar">
-        <a className="wordmark" href="/">Carbon Ledger</a>
-        <span className="spacer" />
-        <a className="link" href="/">Back to report</a>
-      </div>
+      <TopBar place="api" />
       <main>
         <div className="sheet api">
-          <p className="eyebrow">API</p>
           <h1>Use Carbon Ledger from other tools</h1>
 
           <h2>Key</h2>
           {made ? (
             <>
               <Code>{made.key}</Code>
-              <p className="api-note">Shown once. Key id <span className="code">{made.id}</span> (to revoke it, add the id to API_KEYS_REVOKED on the host).</p>
+              <p className="api-note">Shown once. Key id <span className="code">{made.id}</span> (revoke it in <Link className="link" href="/settings">Settings</Link>).</p>
             </>
           ) : (
             <p>
-              <button className="btn" onClick={create} disabled={enabled === false}>Create key</button>
+              <button className="btn primary" onClick={create} disabled={enabled === false}>Create key</button>
               {enabled === false && <span className="api-note"> The API is off: set API_KEY_SECRET on the host.</span>}
             </p>
           )}
@@ -73,6 +74,7 @@ export default function Developers() {
             </thead>
             <tbody>
               <tr><td className="code">POST /api/v1/estimate</td><td>PDF in (upload or <span className="code">pdf_url</span>), A1–A3 estimate out. <span className="code">detail</span> = summary, rows or full.</td></tr>
+              <tr><td className="code">POST /api/v1/materials</td><td>Material list in (no drawings: a deck, slab, garage, addition), A1–A3 estimate out.</td></tr>
               <tr><td className="code">GET /api/v1/me</td><td>Check a key.</td></tr>
               <tr><td className="code">GET /api/v1/openapi.json</td><td>OpenAPI spec, for ChatGPT actions, Postman and code generators.</td></tr>
               <tr><td className="code">POST /api/mcp</td><td>MCP server for Claude, Cursor and other AI tools.</td></tr>
@@ -89,6 +91,14 @@ export default function Developers() {
   -H "Authorization: Bearer ${key}" \\
   -H "Content-Type: application/json" \\
   -d '{"pdf_url": "https://example.com/drawings.pdf", "detail": "rows"}'`}</Code>
+
+          <h2>A material list, no drawings</h2>
+          <Code>{`curl -X POST ${site}/api/v1/materials \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"name": "Deck", "items": [
+        {"description": "2x6 decking", "qty": 120, "unit": "m"},
+        {"description": "25 MPa concrete piers", "qty": 0.4, "unit": "m3"}]}'`}</Code>
 
           <h2>Claude Code, Cursor (remote MCP)</h2>
           <Code>{`claude mcp add --transport http carbon-ledger ${site}/api/mcp \\

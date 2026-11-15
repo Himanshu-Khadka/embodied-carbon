@@ -73,7 +73,7 @@ HELIX = [
 def pile_specs(pdf_path):
     """{"length": (m, page) or None, "helix": (mm, page) or None}."""
     found = {"length": None, "helix": None}
-    for page, sheet_no, _, text in page_texts(pdf_path):
+    for page, _sheet_no, _, text in page_texts(pdf_path):
         if not ("PILE" in text or "HELI" in text):
             continue
         if found["length"] is None:

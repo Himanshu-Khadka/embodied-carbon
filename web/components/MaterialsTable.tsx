@@ -2,7 +2,7 @@
 
 import { forwardRef, Fragment, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { ELEMENTS, elementColor, elementOf } from "@/lib/elements";
+import { elementColor, elementIn, elementsFor } from "@/lib/elements";
 import { familyColor, familyOf } from "@/lib/families";
 import { floorOf, sourcesOf } from "@/lib/floors";
 import { type Focus, matches } from "@/lib/focus";
@@ -41,6 +41,7 @@ interface Props {
   onQty: (i: number, v: string) => void;
   onReset: () => void;
   onCsv: () => void;
+  onXlsx?: () => void;
   locate?: (i: number) => (() => void) | undefined; // show the row's walls on the drawing
 }
 
@@ -85,12 +86,12 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
   const groups = useMemo(() => {
     const by = new Map<string, number[]>();
     for (const i of visible) {
-      const id = elementOf(R.boq[i].category).id;
+      const id = elementIn(R, R.boq[i].category).id;
       by.set(id, [...(by.get(id) ?? []), i]);
     }
     return [...by.entries()]
       .map(([id, idx]) => {
-        const el = ELEMENTS.find((e) => e.id === id) ?? { id: "other", label: "Other", parts: [] };
+        const el = elementsFor(R).find((e) => e.id === id) ?? { id: "other", label: "Other", parts: [] };
         return {
           id,
           label: el.label,
@@ -157,6 +158,11 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
         <button className="link" onClick={p.onCsv}>
           CSV
         </button>
+        {p.onXlsx && (
+          <button className="link tip" data-tip="Workbook with the summary, city limits, contribution analysis, every row and the alternatives." onClick={p.onXlsx}>
+            Excel
+          </button>
+        )}
       </div>
       <table className="plain bom">
         <colgroup>
@@ -205,7 +211,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <b>{fmt(g.kg)}</b>
                 </td>
                 <td className="r num">{fmt((100 * g.kg) / (p.total || 1), 1)}%</td>
-                <td className="small">{g.assumed > 0 ? <span className="st assumed">{g.assumed} assumed</span> : <span className="muted">all from drawings</span>}</td>
+                <td className="small">{g.assumed > 0 ? <span className="st assumed">{g.assumed} assumed</span> : <span className="muted">{R.kind === "list" ? "as entered" : "all from drawings"}</span>}</td>
               </tr>
               {isUnfolded(g.id) && g.idx.map((i) => {
             const r = R.boq[i];
@@ -312,6 +318,12 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                           )}
                           {r.factor || "–"}
                         </dd>
+                        {r.stages && (
+                          <>
+                            <dt>After A1–A3</dt>
+                            <dd>{r.stages.basis}</dd>
+                          </>
+                        )}
                       </dl>
                     </td>
                   </tr>

@@ -1,0 +1,10 @@
+material,cad,per,product,price,retailer,url,checked,note
+xps_insulation,10.58,m2 at RSI 1,"Soprema XPS rigid insulation 2 in x 4 ft x 8 ft (R10)",55.38 per board,BMR,https://www.bmr.ca/en/soprema-xps-rigid-insulation-2-x-4-x-8-075-7524.html,2026-11-14,
+eps_insulation,4.58,m2 at RSI 1,"Plasti-Fab PlastiSpan HD Type 2 EPS 3 in x 4 ft x 8 ft (R12)",28.80 per board,Griff Building Supplies,https://griffbuildingsupplies.com/products/3-inch-type-2-eps-rigid-insulation-4-ft-x-8-ft,2026-11-14,
+mineral_wool_board,21.88,m2 at RSI 1,"ROCKWOOL Comfortboard 80 1.5 in (R6.3), 48 sq ft pack",108.24 per pack,Kent,https://kent.ca/en/comfortboard-80-r6-3-1-5-x-24-x-48-48-sqft-1021704,2026-11-14,
+mineral_wool_batt,6.91,m2 at RSI 1,"ROCKWOOL Comfortbatt R14 wood stud, 59.7 sq ft bag",94.49 per bag,Griff Building Supplies,https://griffbuildingsupplies.com/products/r14-x-15-inch-comfortbatt-insulation,2026-11-14,
+fibreglass_batt,2.52,m2 at RSI 1,"Owens Corning R12 wood stud batts, 150.1 sq ft bag",74.30 per bag,Kent,https://kent.ca/en/owens-corning-insulation-ws-r12-47-x-23-x3-1-2-150-1-sqft-1024723,2026-11-14,
+cellulose_dense_pack,3.61,m2 at RSI 1,"Greenfiber ProCell Green cellulose, 25 lb bag",21.99 per bag,Kent,https://kent.ca/en/procell-green-cellulose-insulation-25lb-1042727,2026-11-14,"bag count from the EPD's 1.86 kg per m2 at RSI 1; dense-pack needs an installer, not priced"
+asphalt_shingles,13.25,m2,"IKO Cambridge laminated shingles, 33.3 sq ft bundle",40.99 per bundle,Prodrop,https://prodrop.ca/shop/building-materials/roofing/iko-cambridge-weatherwood-fibreglass-shingles,2026-11-14,"shingles only; underlayment, starter and ridge not priced"
+steel_roofing,33.01,m2,"Vicwest UltraVic 28 ga steel roof panel, 36 in x 10 ft",91.99 per panel,Kent,https://kent.ca/en/1-4-x-4-x-8-birch-plywood-good-1-side-1021924,2026-11-14,"exposed-fastener panel: closest retail product to the standing seam EPD; trim not priced"
+vinyl_siding,23.48,m2,"Mitten Sentry double 4 in vinyl siding, 8 in x 12 ft 6 in panel",18.18 per panel (regular price),Kent,https://kent.ca/en/1010822,2026-11-14,"trim and starter strip not priced"

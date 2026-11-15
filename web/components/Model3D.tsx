@@ -1,0 +1,702 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { ELEMENTS, elementColor } from "@/lib/elements";
+import { fmt } from "@/lib/format";
+import { buildModel, elementKg, type Part, partIs, signedArea } from "@/lib/model3d";
+import type { Report } from "@/lib/types";
+import { floorName, groupLength, type WallEdits, wallGroups } from "@/lib/walls";
+import type { DrawingPick } from "./DrawingPanel";
+
+interface Props {
+  report: Report;
+  plan: number;
+  pick: DrawingPick | null;
+  onPick: (plan: number, p: DrawingPick | null) => void;
+  lit?: string;
+  edits: WallEdits;
+  kg: number[];
+  element?: string; // element the charts point at (donut slice, picked part)
+  floor?: string; // floor the floor bars point at
+  onElement: (id: string | null) => void;
+}
+
+type Show = "all" | "floor";
+type Colour = "look" | "part" | "carbon";
+
+const STEPS = 6; // carbon colour classes at most
+
+/** Colour token step for class i of n, spread over the 6-step warm ramp. */
+const rampStep = (i: number, n: number) => (n <= 1 ? 3 : 1 + Math.round((i * 5) / (n - 1)));
+
+/** Read a colour token from the page so the model uses the report's palette. */
+function token(name: string, fallback: string): THREE.Color {
+  const v = typeof window === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return new THREE.Color(v || fallback);
+}
+const cssVar = (v: string) => v.replace(/^var\((--[\w-]+)\)$/, "$1");
+
+/** Up to STEPS - 1 class breaks at quantiles of kg per m², rounded and distinct. */
+export function carbonBreaks(values: number[]): number[] {
+  const vals = values.filter((v) => v > 0).sort((a, b) => a - b);
+  if (vals.length < 2) return [];
+  const nice = (v: number) => {
+    const p = 10 ** Math.floor(Math.log10(v));
+    return Math.round(v / p) * p;
+  };
+  const out: number[] = [];
+  for (let i = 1; i < STEPS; i++) {
+    const b = nice(vals[Math.floor((i * vals.length) / STEPS)]);
+    if (b > vals[0] && !out.includes(b) && (!out.length || b > out[out.length - 1])) out.push(b);
+  }
+  return out;
+}
+
+const area = (poly: [number, number][]) => Math.abs(signedArea(poly));
+
+/** What a part is called and how much carbon it carries, for the hover card and colours. */
+export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, parts: Part[] = []) {
+  if (part.kind === "wall") {
+    const g = wallGroups(R, part.plan).find((x) => x.key === part.group);
+    const w = g?.walls.find((x) => x.id === part.id);
+    const len = w ? (edits[w.id] ?? w.length_m) : 0;
+    const total = g ? groupLength(g, edits) : 0;
+    const share = total > 0 ? len / total : 0;
+    const carbon = (g?.rows ?? []).reduce((a, i) => a + kg[i] * share, 0);
+    return {
+      title: `${part.exterior ? "Outside wall" : "Interior wall"}${w?.type ? ` ${w.type}` : ""}, ${part.storey.toLowerCase()} floor`,
+      line: `${fmt(len, 2)} m × ${fmt(part.h, 2)} m = ${fmt(len * part.h, 1)} m²${part.holes.length ? `, ${part.holes.length} opening${part.holes.length > 1 ? "s" : ""}` : ""}${edits[part.id] === 0 ? " · removed" : ""}`,
+      kg: carbon,
+      m2: len * part.h,
+    };
+  }
+  if (part.kind === "opening") {
+    // its share, by area, of the windows and doors on its floor
+    const w = Math.hypot(part.b[0] - part.a[0], part.b[1] - part.a[1]);
+    const a = w * part.h;
+    const same = parts.filter((x): x is Extract<Part, { kind: "opening" }> => x.kind === "opening" && x.floor === part.floor);
+    const all = same.reduce((s, x) => s + Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]) * x.h, 0);
+    const name = part.type === "garage" ? "Garage door" : part.type === "door" ? "Door" : "Window";
+    return {
+      title: `${name}, ${part.storey.toLowerCase()} floor`,
+      line: `${fmt(w, 2)} m × ${fmt(part.h, 2)} m${part.read ? ", size from the plan" : ", typical height"}`,
+      kg: all > 0 ? (elementKg(R, kg, "openings", part.floor) * a) / all : 0,
+      m2: a,
+    };
+  }
+  if (part.kind === "gable") {
+    const ext = parts.filter((x): x is Extract<Part, { kind: "wall" }> => x.kind === "wall" && x.exterior && x.plan === part.plan);
+    const wallArea = ext.reduce((s, x) => s + Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]) * x.h, 0);
+    const c = elementKg(R, kg, "walls", part.floor);
+    return {
+      title: "Gable-end walls",
+      line: `${fmt(part.area, 1)} m² above the eaves, both ends`,
+      kg: wallArea + part.area > 0 ? (c * part.area) / (wallArea + part.area) : 0,
+      m2: part.area,
+    };
+  }
+  const c = elementKg(R, kg, part.element, part.floor);
+  const a = area(part.poly);
+  if (part.kind === "slab") {
+    const ground = part.element === "foundations";
+    return {
+      title: ground ? "Foundation and ground slab" : `${part.storey} floor structure`,
+      line: `${fmt(a, 1)} m² ${ground ? "footprint" : "floor"}`,
+      kg: c,
+      m2: a,
+    };
+  }
+  return {
+    title: "Roof",
+    line: `${R.roof?.slope && part.form !== "flat" ? `${part.form}, ${R.roof.slope.split(" ")[0]}` : "flat"} · ${fmt(a, 1)} m² on plan`,
+    kg: c,
+    m2: a,
+  };
+}
+
+/** What the drawings call the cladding and roofing, for the model's colours. */
+export function finishes(R: Report): { cladding: string; roofing: string } {
+  const text = (cat: string) =>
+    R.boq
+      .filter((r) => r.category === cat)
+      .map((r) => `${r.item} ${r.material}`)
+      .join(" ")
+      .toLowerCase();
+  const w = text("Exterior walls");
+  const r = text("Roof");
+  const cladding = /brick/.test(w)
+    ? "#9b5b45"
+    : /metal siding|steel siding|steel_cladding|metal_cladding/.test(w)
+      ? "#7d8489"
+      : /stone/.test(w)
+        ? "#a8a193"
+        : /cedar|wood siding|wood_siding/.test(w)
+          ? "#a47b55"
+          : /vinyl/.test(w)
+            ? "#ecebe5"
+            : /stucco/.test(w)
+              ? "#e3ddd0"
+              : "#dcd8ce"; // fibre cement and the rest: light painted siding
+  const roofing = /shingle|asphalt/.test(r)
+    ? "#4d5055"
+    : /membrane|epdm|tpo|bitumen|torch/.test(r)
+      ? "#8e9093"
+      : /steel|metal/.test(r)
+        ? "#41474d"
+        : "#55585d";
+  return { cladding, roofing };
+}
+
+/**
+ * A matrix for a wall's own frame: x along it, y up, z through it (inwards),
+ * kept right-handed (so faces and shadows light properly): when the wall
+ * runs the other way round, it is laid out from its far end. `flip` says so,
+ * and positions along the wall then count from that end.
+ */
+function wallFrame(a: [number, number], b: [number, number], inward: [number, number], y0: number, t: number): { m: THREE.Matrix4; flip: boolean } {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  let X = new THREE.Vector3((b[0] - a[0]) / len, 0, (b[1] - a[1]) / len);
+  const Y = new THREE.Vector3(0, 1, 0);
+  const centred = !inward[0] && !inward[1]; // interior walls sit on their line
+  const Z = centred ? new THREE.Vector3().crossVectors(X, Y) : new THREE.Vector3(inward[0], 0, inward[1]);
+  const flip = new THREE.Vector3().crossVectors(X, Y).dot(Z) < 0;
+  const start = flip ? b : a;
+  if (flip) X = X.negate();
+  const m = new THREE.Matrix4().makeBasis(X, Y, Z);
+  const o = centred ? Z.clone().multiplyScalar(-t / 2) : new THREE.Vector3();
+  m.setPosition(start[0] + o.x, y0, start[1] + o.z);
+  return { m, flip };
+}
+
+function wallMesh(p: Extract<Part, { kind: "wall" }>): THREE.BufferGeometry {
+  const len = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
+  // the wall's face with its windows and doors cut out, given its thickness
+  const { m, flip } = wallFrame(p.a, p.b, p.inward, p.y0, p.t);
+  const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(len, 0), new THREE.Vector2(len, p.h), new THREE.Vector2(0, p.h)]);
+  for (const h of p.holes) {
+    const [u0, u1] = flip ? [len - h.u1, len - h.u0] : [h.u0, h.u1];
+    shape.holes.push(new THREE.Path([new THREE.Vector2(u0, h.v0), new THREE.Vector2(u0, h.v1), new THREE.Vector2(u1, h.v1), new THREE.Vector2(u1, h.v0)]));
+  }
+  const g = new THREE.ExtrudeGeometry(shape, { depth: p.t, bevelEnabled: false });
+  g.applyMatrix4(m);
+  return g;
+}
+
+/** A window (frame and glass), door or garage door set in its wall opening. */
+function openingMeshes(p: Extract<Part, { kind: "opening" }>, look: Record<string, THREE.Material>): THREE.Mesh[] {
+  const w = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
+  const frame = wallFrame(p.a, p.b, p.inward, p.y0, p.t).m; // an opening is the same both ways
+  const out: THREE.Mesh[] = [];
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, role: string) => {
+    geo.applyMatrix4(frame);
+    const m = new THREE.Mesh(geo, mat.clone()); // own material: it fades with its opening
+    m.userData = { id: p.id, role };
+    out.push(m);
+  };
+  const ft = 0.06; // frame width
+  const set = 0.06; // how far in from the outside face
+  // frame: the opening's outline with its middle taken out
+  const outer = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(w, 0), new THREE.Vector2(w, p.h), new THREE.Vector2(0, p.h)]);
+  const inner = p.type === "window" ? [ft, ft, w - ft, p.h - ft] : [ft, 0, w - ft, p.h - ft];
+  outer.holes.push(new THREE.Path([new THREE.Vector2(inner[0], inner[1]), new THREE.Vector2(inner[0], inner[3]), new THREE.Vector2(inner[2], inner[3]), new THREE.Vector2(inner[2], inner[1])]));
+  const fg = new THREE.ExtrudeGeometry(outer, { depth: 0.08, bevelEnabled: false });
+  fg.translate(0, 0, set);
+  add(fg, look.trim, "trim");
+  const [iw, ih] = [inner[2] - inner[0], inner[3] - inner[1]];
+  if (p.type === "window") {
+    const glass = new THREE.BoxGeometry(iw, ih, 0.01);
+    glass.translate(inner[0] + iw / 2, inner[1] + ih / 2, set + 0.04);
+    add(glass, look.glass, "glass");
+    // a mullion across the middle of tall windows
+    if (ih > 0.9) {
+      const bar = new THREE.BoxGeometry(iw, 0.04, 0.05);
+      bar.translate(inner[0] + iw / 2, inner[1] + ih * 0.55, set + 0.04);
+      add(bar, look.trim, "trim");
+    }
+    // sill
+    const sill = new THREE.BoxGeometry(w + 0.08, 0.04, 0.12);
+    sill.translate(w / 2, -0.02, 0.0);
+    add(sill, look.trim, "trim");
+  } else {
+    const panel = new THREE.BoxGeometry(iw, ih, 0.045);
+    panel.translate(inner[0] + iw / 2, inner[1] + ih / 2, set + 0.05);
+    add(panel, p.type === "garage" ? look.garage : look.door, "panel");
+    if (p.type === "garage")
+      for (let k = 1; k < 4; k++) {
+        const line = new THREE.BoxGeometry(iw, 0.025, 0.05);
+        line.translate(inner[0] + iw / 2, inner[1] + (ih * k) / 4, set + 0.03);
+        add(line, look.groove, "trim");
+      }
+  }
+  return out;
+}
+
+function trisMesh(tris: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function slabMesh(poly: [number, number][], y0: number, t: number): THREE.BufferGeometry {
+  // shape y = -z, extruded along +z, then turned so the extrusion points up
+  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, y0, 0);
+  return g;
+}
+
+function roofMesh(p: Extract<Part, { kind: "roof" }>): THREE.BufferGeometry {
+  if (p.form !== "flat") return trisMesh(p.tris);
+  // flat: the roof slab, with the parapet round it
+  const slab = slabMesh(p.poly, p.y0, 0.25).toNonIndexed();
+  const par = p.tris;
+  const pos = new Float32Array(slab.attributes.position.array.length + par.length);
+  pos.set(slab.attributes.position.array as Float32Array, 0);
+  pos.set(par, slab.attributes.position.array.length);
+  return trisMesh([...pos]);
+}
+
+/** 3D model of the measured building: drag to turn, wheel to zoom, click a part to pick it. */
+export function Model3D(p: Props) {
+  const R = p.report;
+  const model = useMemo(() => buildModel(R), [R]);
+  const finish = useMemo(() => finishes(R), [R]);
+  const [show, setShow] = useState<Show>("all");
+  const [colour, setColour] = useState<Colour>("look");
+  const [hover, setHover] = useState<{ part: Part; x: number; y: number } | null>(null);
+  const [rowHover, setRowHover] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const three = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    controls: OrbitControls;
+    sun: THREE.DirectionalLight;
+    group: THREE.Group;
+    ground: THREE.Mesh;
+    grid: THREE.GridHelper | null;
+    meshes: Map<string, { mesh: THREE.Mesh; part: Part; extra: THREE.Mesh[] }>;
+    look: Record<string, THREE.MeshStandardMaterial>;
+  } | null>(null);
+
+  const storeyOrder = useMemo(() => {
+    const seen: string[] = [];
+    for (const part of model.parts) if ("storey" in part && !seen.includes(part.storey)) seen.push(part.storey);
+    return seen;
+  }, [model]);
+  const current = R.plans[p.plan] ? floorName(R.plans[p.plan]) : "";
+  const visible = (part: Part) => {
+    if (show === "all") return true;
+    if (part.kind === "roof" || part.kind === "gable") return false;
+    return storeyOrder.indexOf(part.storey) <= storeyOrder.indexOf(current);
+  };
+
+  const info = useMemo(
+    () => new Map(model.parts.map((part) => [part.id, describe(R, p.kg, p.edits, part, model.parts)])),
+    [model, R, p.kg, p.edits],
+  );
+  const breaks = useMemo(() => carbonBreaks([...info.values()].map((d) => (d.m2 > 0 ? d.kg / d.m2 : 0))), [info]);
+  // carbon of each building element, for the parts table
+  const total = p.kg.reduce((a, b) => a + b, 0);
+  const elements = ELEMENTS.map((e) => ({ ...e, kg: elementKg(R, p.kg, e.id) })).filter((e) => e.kg > 0);
+  const element = rowHover ?? p.element;
+
+  // set up the renderer once
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    } catch {
+      setFailed(true);
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(el.clientWidth, el.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    el.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = token("--plan-paper", "#ffffff");
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xd6d4ca, 2.0));
+    const sun = new THREE.DirectionalLight(0xfff6ea, 2.6);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.04;
+    scene.add(sun, sun.target);
+    const camera = new THREE.PerspectiveCamera(32, el.clientWidth / el.clientHeight, 0.1, 2000);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 - 0.03; // stay above the ground
+    const group = new THREE.Group();
+    scene.add(group);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: "#e7e8e1", roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    ground.raycast = () => {};
+    scene.add(ground);
+    const mat = (color: string, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, side: THREE.DoubleSide, transparent: true, ...extra });
+    const look = {
+      trim: mat("#f3f2ee"),
+      glass: mat("#5f7a8a", { roughness: 0.15, metalness: 0.2, opacity: 0.9 }),
+      door: mat("#4b3a2f"),
+      garage: mat("#ecebe6"),
+      groove: mat("#c9c8c2"),
+    };
+    three.current = { renderer, scene, camera, controls, sun, group, ground, grid: null, meshes: new Map(), look };
+    let raf = 0;
+    const loop = () => {
+      controls.update();
+      renderer.render(scene, camera);
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+    const ro = new ResizeObserver(() => {
+      renderer.setSize(el.clientWidth, el.clientHeight);
+      camera.aspect = el.clientWidth / el.clientHeight;
+      camera.updateProjectionMatrix();
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      controls.dispose();
+      scene.traverse((o) => {
+        if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+      renderer.dispose();
+      renderer.domElement.remove();
+      three.current = null;
+    };
+  }, []);
+
+  // build the meshes when the model changes
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    t.group.clear();
+    t.meshes.clear();
+    const ink = token("--ink", "#111111");
+    for (const part of model.parts) {
+      const geo =
+        part.kind === "wall"
+          ? wallMesh(part)
+          : part.kind === "slab"
+            ? slabMesh(part.poly, part.y0, part.t)
+            : part.kind === "roof"
+              ? roofMesh(part)
+              : part.kind === "gable"
+                ? trisMesh(part.tris)
+                : null;
+      let mesh: THREE.Mesh;
+      let extra: THREE.Mesh[] = [];
+      if (geo) {
+        mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, transparent: true, roughness: 0.85 }));
+        // outline the hard edges; the roof surface mesh only at its hips, ridges and valleys
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo, part.kind === "roof" ? 8 : 20),
+          new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.5 }),
+        );
+        edges.raycast = () => {}; // clicks go to the faces
+        edges.userData = { role: "edges" };
+        mesh.add(edges);
+      } else {
+        // windows and doors: the frame is the clickable part; glass and panels come along
+        const all = openingMeshes(part as Extract<Part, { kind: "opening" }>, t.look);
+        mesh = all[0];
+        extra = all.slice(1);
+        for (const x of extra) t.group.add(x);
+      }
+      mesh.name = info.get(part.id)?.title ?? part.id;
+      mesh.userData = { ...mesh.userData, id: part.id };
+      for (const m of [mesh, ...extra]) {
+        m.castShadow = part.kind !== "slab" || part.element === "foundations";
+        m.receiveShadow = true;
+      }
+      t.group.add(mesh);
+      t.meshes.set(part.id, { mesh, part, extra });
+    }
+    const [sx, , sz] = model.size;
+    const span = Math.max(sx, sz, 8);
+    t.ground.scale.setScalar(span * 20);
+    // the ground fades into the page, so there's no hard horizon
+    t.scene.fog = new THREE.Fog(token("--plan-paper", "#ffffff"), span * 3.5, span * 9);
+    t.ground.position.y = -0.12; // a little foundation shows above the ground
+    const size = Math.ceil(span * 1.4);
+    if (t.grid) t.scene.remove(t.grid);
+    t.grid = new THREE.GridHelper(size, Math.round(size / 2), token("--rule", "#dadad6"), token("--rule", "#dadad6")); // 2 m squares
+    t.grid.position.y = -0.11;
+    t.grid.raycast = () => {};
+    t.scene.add(t.grid);
+    // sun from the south-west, shadows sized to the house
+    const height = model.size[1];
+    t.sun.position.set(-span * 0.9, span * 1.4, span * 1.1);
+    const c = t.sun.shadow.camera;
+    [c.left, c.right, c.top, c.bottom] = [-span, span, span, -span];
+    c.near = 0.1;
+    c.far = span * 5;
+    c.updateProjectionMatrix();
+    // camera: from the front-left, a person's view a little above the eaves
+    t.controls.target.set(0, height / 2.6, 0);
+    t.camera.position.set(-span * 1.3, height * 0.8 + span * 0.45, span * 1.75);
+    t.camera.near = span / 200;
+    t.camera.far = span * 40;
+    t.camera.updateProjectionMatrix();
+    t.controls.update();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- names only; colours update below
+  }, [model]);
+
+  // colours, picks, chart links, hover and what's shown
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    const col = {
+      exterior: token("--el-3", "#D9662B"),
+      interior: token("--mat-4", "#3567C2"),
+      foundations: token("--neutral", "#BDBDB8"),
+      floors: token("--rule", "#DADAD6"),
+      roof: token("--ink-3", "#7A7A7A"),
+      accent: token("--accent", "#C8461C"),
+      removed: token("--rule", "#DADAD6"),
+      paper: token("--paper", "#FFFFFF"),
+    };
+    const real = {
+      cladding: new THREE.Color(finish.cladding),
+      roofing: new THREE.Color(finish.roofing),
+      concrete: new THREE.Color("#b8b5ad"),
+      interior: new THREE.Color("#efece5"),
+      floor: new THREE.Color(finish.cladding),
+      trim: new THREE.Color("#f3f2ee"),
+    };
+    const lookMode = colour === "look";
+    if (t.grid) t.grid.visible = !lookMode;
+    t.ground.visible = lookMode;
+    const ramp = Array.from({ length: STEPS }, (_, i) => token(`--el-${rampStep(i, breaks.length + 1)}`, "#cccccc"));
+    const elCol = new Map(ELEMENTS.map((e) => [e.id, token(cssVar(elementColor(e)), "#cccccc")]));
+    const placed = model.parts.some((x) => x.kind === "opening");
+    for (const { mesh, part, extra } of t.meshes.values()) {
+      const vis = visible(part);
+      mesh.visible = vis;
+      for (const x of extra) x.visible = vis;
+      const d = info.get(part.id)!;
+      let c: THREE.Color;
+      if (colour === "carbon") {
+        const v = d.m2 > 0 ? d.kg / d.m2 : 0;
+        c = ramp[breaks.filter((b) => v >= b).length];
+      } else if (lookMode) {
+        if (part.kind === "wall") c = part.exterior ? real.cladding : real.interior;
+        else if (part.kind === "gable") c = real.cladding;
+        else if (part.kind === "slab") c = part.element === "foundations" ? real.concrete : real.floor;
+        else if (part.kind === "roof") c = real.roofing;
+        else c = real.trim;
+      } else if (part.kind === "wall" || part.kind === "gable") c = part.kind === "gable" || part.exterior ? col.exterior : col.interior;
+      else if (part.kind === "slab") c = part.element === "foundations" ? col.foundations : col.floors;
+      else if (part.kind === "opening") c = elCol.get("openings")!;
+      else c = col.roof;
+      const isWall = part.kind === "wall";
+      const picked = p.pick?.part
+        ? p.pick.part === part.id
+        : isWall && (p.pick?.wall ? p.pick.wall === part.id : !!p.pick?.group && p.pick.group === part.group);
+      // the charts point at an element or a floor: those parts take the chart's colour
+      const charted = (!element || partIs(part, element, placed)) && (!p.floor || part.floor === p.floor);
+      const pointing = !p.pick && (element || p.floor);
+      if (pointing && charted && element && colour !== "carbon") c = elCol.get(element === "openings" && part.kind !== "opening" ? "walls" : part.element) ?? c;
+      const lit = (isWall && p.lit === part.group) || hover?.part.id === part.id;
+      const removed = isWall && p.edits[part.id] === 0;
+      const base = removed ? col.removed : picked ? col.accent : c;
+      // everything not picked or charted fades, so the pick stands out
+      const fade = p.pick ? !picked : pointing ? !charted : false;
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      m.color.copy(fade ? base.clone().lerp(col.paper, 0.65) : base);
+      m.emissive.set(lit && !picked ? 0x222222 : 0x000000);
+      // the roof goes see-through when something under it is picked or charted
+      const under = (p.pick && !picked) || (pointing && !charted);
+      m.opacity = removed ? 0.3 : (part.kind === "roof" || part.kind === "gable") && under ? 0.2 : 1;
+      m.depthWrite = m.opacity === 1;
+      // glass, panels and frames follow the look; they fade with their part
+      for (const x of extra) {
+        const xm = x.material as THREE.MeshStandardMaterial;
+        xm.opacity = fade ? 0.35 : x.userData.role === "glass" ? 0.9 : 1;
+      }
+      // outlines: soft in the real look, drawn in the diagrams
+      for (const ch of mesh.children)
+        if (ch instanceof THREE.LineSegments) (ch.material as THREE.LineBasicMaterial).opacity = lookMode ? 0.12 : 0.5;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- visible() reads show/current
+  }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hover, element, p.floor, finish]);
+
+  const hit = (e: React.PointerEvent): Part | null => {
+    const t = three.current;
+    if (!t) return null;
+    const r = t.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, t.camera);
+    // a see-through roof lets clicks through to the parts under it
+    const meshes = [...t.meshes.values()]
+      .filter((x) => x.mesh.visible && !((x.part.kind === "roof" || x.part.kind === "gable") && (x.mesh.material as THREE.Material).opacity < 1))
+      .flatMap((x) => [x.mesh, ...x.extra]);
+    const h = ray.intersectObjects(meshes, false)[0];
+    return h ? (t.meshes.get(h.object.userData.id)?.part ?? null) : null;
+  };
+
+  const down = useRef<{ x: number; y: number } | null>(null);
+
+  const choose = (part: Part | null) => {
+    if (!part) {
+      p.onPick(p.plan, null);
+      p.onElement(null);
+      return;
+    }
+    if (part.kind === "wall") {
+      const again = p.pick?.wall === part.id;
+      p.onPick(part.plan, again ? null : { group: part.group, wall: part.id });
+      p.onElement(again ? null : part.element);
+    } else {
+      const again = p.pick?.part === part.id;
+      p.onPick(part.plan, again ? null : { part: part.id });
+      p.onElement(again ? null : part.element);
+    }
+  };
+
+  const download = () => {
+    const t = three.current;
+    if (!t) return;
+    new GLTFExporter().parse(
+      t.group,
+      (out) => {
+        const blob = new Blob([out as ArrayBuffer], { type: "model/gltf-binary" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${R.name}-model.glb`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      },
+      () => setFailed(true),
+      { binary: true, onlyVisible: true },
+    );
+  };
+
+  const d = hover ? info.get(hover.part.id) : undefined;
+  const lo = (i: number) => (i === 0 ? 0 : breaks[i - 1]);
+
+  if (failed) return <p className="muted small">This browser can&apos;t draw the 3D model (WebGL is off).</p>;
+
+  return (
+    <div className="m3d">
+      <div className="m3d-bar small">
+        <span className="seg" role="group" aria-label="Show">
+          <button aria-pressed={show === "all"} onClick={() => setShow("all")}>
+            Whole building
+          </button>
+          <button aria-pressed={show === "floor"} onClick={() => setShow("floor")}>
+            Up to {current.toLowerCase()} floor
+          </button>
+        </span>
+        <span className="seg" role="group" aria-label="Colour by">
+          <button aria-pressed={colour === "look"} onClick={() => setColour("look")}>
+            Real look
+          </button>
+          <button aria-pressed={colour === "part"} onClick={() => setColour("part")}>
+            Parts
+          </button>
+          <button aria-pressed={colour === "carbon"} onClick={() => setColour("carbon")}>
+            kgCO₂e per m²
+          </button>
+        </span>
+      </div>
+      <div
+        ref={box}
+        className="m3d-stage"
+        onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })}
+        onPointerMove={(e) => {
+          if (e.buttons) return setHover(null);
+          const part = hit(e);
+          setHover(part ? { part, x: e.clientX, y: e.clientY } : null);
+        }}
+        onPointerLeave={() => setHover(null)}
+        onPointerUp={(e) => {
+          const s = down.current;
+          down.current = null;
+          if (!s || Math.abs(e.clientX - s.x) + Math.abs(e.clientY - s.y) > 4) return; // a drag turned the model
+          choose(hit(e));
+        }}
+      >
+        <button className="m3d-dl btn quiet" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={download}>
+          Download .glb
+        </button>
+      </div>
+      {hover && d && (
+        <div className="wall-tip" role="tooltip" style={{ right: Math.max(8, window.innerWidth - hover.x + 16), top: hover.y + 12 }}>
+          <b>{d.title}</b>
+          <div className="num">{d.line}</div>
+          <div className="num">
+            {fmt(d.kg)} kgCO₂e{d.m2 > 0 && <span className="muted"> · {fmt(d.kg / d.m2, 1)} per m²</span>}
+          </div>
+        </div>
+      )}
+      {colour === "carbon" && breaks.length > 0 ? (
+        <div className="plan-legend small m3d-ramp">
+          <span className="muted">kgCO₂e per m²</span>
+          {Array.from({ length: breaks.length + 1 }, (_, i) => (
+            <span key={i}>
+              <i className="sw" style={{ background: `var(--el-${rampStep(i, breaks.length + 1)})` }} />
+              <span className="num">{i === breaks.length ? `${fmt(lo(i))}+` : `${fmt(lo(i))}–${fmt(breaks[i])}`}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <table className="plain compact m3d-parts">
+        <thead>
+          <tr>
+            <th>Parts of the building</th>
+            <th className="r">kgCO₂e</th>
+            <th className="r">%</th>
+          </tr>
+        </thead>
+        <tbody>
+          {elements.map((e) => (
+            <tr
+              key={e.id}
+              className={`pickable${p.element === e.id ? " picked" : ""}`}
+              onPointerEnter={() => setRowHover(e.id)}
+              onPointerLeave={() => setRowHover(null)}
+              onClick={() => {
+                p.onPick(p.plan, null);
+                p.onElement(p.element === e.id ? null : e.id);
+              }}
+            >
+              <td>
+                <i className="sw block-sw" style={{ background: elementColor(ELEMENTS.find((x) => x.id === e.id)!) }} />
+                {e.label}
+              </td>
+              <td className="r num">{fmt(e.kg)}</td>
+              <td className="r num">{fmt((100 * e.kg) / (total || 1))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {model.notes.length > 0 && (
+        <ul className="m3d-notes muted small">
+          {model.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

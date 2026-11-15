@@ -1,4 +1,4 @@
-import { elementOf } from "./elements";
+import { elementIn } from "./elements";
 import { familyOf } from "./families";
 import type { Report } from "./types";
 
@@ -13,7 +13,7 @@ export function matches(r: Report, i: number, f: Focus | null): boolean {
   if (!f) return true;
   if (f.row != null) return f.row === i;
   const row = r.boq[i];
-  return (!f.element || elementOf(row.category).id === f.element) && (!f.family || familyOf(row.material).id === f.family);
+  return (!f.element || elementIn(r, row.category).id === f.element) && (!f.family || familyOf(row.material).id === f.family);
 }
 
 export const sameFocus = (a: Focus | null, b: Focus | null) =>

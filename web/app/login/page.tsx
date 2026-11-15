@@ -1,57 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { AuthShell, ErrorLine, nextPath, postJson, useSubmit } from "@/components/AuthForm";
+
+interface Me {
+  mode: "accounts" | "env" | "open" | "closed";
+  signup: boolean;
+  reset: boolean;
+  database?: { state: "off" | "ok" | "error"; problem?: string };
+}
 
 export default function Login() {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then(setMe)
+      .catch(() => setMe(null));
+  }, []);
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setBusy(true);
-    setError("");
-    const res = await fetch("/api/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: form.get("name"), password: form.get("password") }),
-    }).catch(() => null);
-    if (res?.ok) {
-      window.location.href = "/";
-      return;
-    }
-    setBusy(false);
-    setError(res ? ((await res.json().catch(() => ({}))).detail ?? "Could not sign in.") : "The server is not reachable.");
-  }
+  const { error, busy, onSubmit } = useSubmit(async (form) => {
+    const res = await postJson("/api/auth/login", { email: form.get("email"), password: form.get("password") });
+    if (!res.ok) return String(res.data.detail ?? "Could not sign in.");
+    window.location.assign(nextPath());
+    return null;
+  });
 
+  const env = me?.mode === "env";
   return (
-    <>
-      <div className="topbar">
-        <span className="wordmark">Carbon Ledger</span>
-      </div>
-      <main>
-        <form className="start login" onSubmit={submit}>
-          <p className="eyebrow">Embodied carbon report</p>
-          <h1>Sign in</h1>
-          <p className="lead">Read a drawing set and get its A1–A3 carbon. Ask your team for a login.</p>
-          <label>
-            Name
-            <input name="name" autoComplete="username" required autoFocus />
-          </label>
-          <label>
-            Password
-            <input name="password" type="password" autoComplete="current-password" required />
-          </label>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="btn" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-      </main>
-    </>
+    <AuthShell>
+      <form className="auth-card" onSubmit={onSubmit}>
+        <h1>Sign in</h1>
+        {me?.mode === "closed" && <p className="lead">Sign-in is not set up on this site yet.</p>}
+        {me?.database?.state === "error" && <ErrorLine text={`Sign-in is down: ${me.database.problem}.`} />}
+        <label>
+          {env ? "Name" : "Email"}
+          <input name="email" type={env ? "text" : "email"} autoComplete={env ? "username" : "email"} required autoFocus />
+        </label>
+        <label>
+          Password
+          <input name="password" type="password" autoComplete="current-password" required />
+        </label>
+        <ErrorLine text={error} />
+        <button className="btn primary wide" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in"}
+        </button>
+        <p className="auth-links">
+          {me?.reset && <Link href="/forgot">Forgot password</Link>}
+          {me?.signup && <Link href="/signup">Create an account</Link>}
+        </p>
+      </form>
+    </AuthShell>
   );
 }

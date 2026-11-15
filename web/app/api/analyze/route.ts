@@ -1,6 +1,9 @@
-import { cookies } from "next/headers";
-import { authEnabled, COOKIE, readSession } from "@/lib/auth";
 import { engine, fail } from "@/lib/engine";
+import { crossSite } from "@/lib/security";
+import { authMode, userFromRequest } from "@/lib/session";
+import { getPrefs } from "@/lib/accounts";
+import { log } from "@/lib/log";
+import { saveProject } from "@/lib/projects";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -8,7 +11,9 @@ export const maxDuration = 300;
 const MAX_BYTES = 150 * 1024 * 1024; // full drawing sets run 20-80 MB
 
 export async function POST(req: Request) {
-  if (authEnabled() && !readSession((await cookies()).get(COOKIE)?.value)) return fail(401, "sign in first");
+  if (crossSite(req)) return fail(403, "cross-site request refused");
+  const user = await userFromRequest(req);
+  if (!user) return fail(401, "sign in first");
   let form: FormData;
   try {
     form = await req.formData();
@@ -25,8 +30,24 @@ export async function POST(req: Request) {
   // One mode by default: the engine runs the drawing rules and asks AI only where they leave a gap.
   // ?engine=rules|api still forces one path (for testing).
   const asked = new URL(req.url).searchParams.get("engine");
-  const query = asked === "rules" || asked === "api" ? `?engine=${asked}` : "";
+  const params = new URLSearchParams();
+  if (asked === "rules" || asked === "api") params.set("engine", asked);
+  // the account's default pile length fills only sizes the drawings leave out (engine: ranges.apply_profile)
+  const prefs = authMode() === "accounts" ? await getPrefs(user.id) : {};
+  if (prefs.pile_length_m) params.set("profile", JSON.stringify({ name: "account default", pile_length_m: prefs.pile_length_m }));
+  const query = params.size ? `?${params}` : "";
   const body = new FormData();
   body.append("file", file, file.name);
-  return engine(`/api/takeoff${query}`, { method: "POST", body }); // engine route name
+  const res = await engine(`/api/takeoff${query}`, { method: "POST", body }); // engine route name
+  if (!res.ok || authMode() !== "accounts") return res;
+
+  // keep the report, so the project opens again without re-reading the PDF
+  const report = await res.json();
+  let projectId: string | null = null;
+  try {
+    projectId = await saveProject(user, report);
+  } catch (e) {
+    log.error("project not saved", { user: user.id, error: e }); // the user still gets the result
+  }
+  return Response.json({ ...report, project_id: projectId });
 }

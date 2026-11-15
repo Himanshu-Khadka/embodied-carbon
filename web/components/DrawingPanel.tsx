@@ -1,18 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fmt } from "@/lib/format";
-import { tidy } from "@/lib/text";
+import { fmt, signed } from "@/lib/format";
+import { arrows, tidy } from "@/lib/text";
 import type { ActiveSwaps, PlanWall, Report } from "@/lib/types";
 import { choices, floorName, groupLength, type Picks, type WallEdits, type WallGroup, wallGroups } from "@/lib/walls";
 import { kgPer, shownUnit, swapPerUnit, toShown } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
+import { buildModel, partRows } from "@/lib/model3d";
+import { describe, Model3D } from "./Model3D";
 import { QtyInput } from "./QtyInput";
 
 /** What the panel has picked: a wall group, and maybe one wall in it. */
 export interface DrawingPick {
-  group: string;
+  group?: string;
   wall?: string;
+  part?: string; // a slab or the roof, picked on the 3D model
 }
 
 interface Props {
@@ -32,6 +35,9 @@ interface Props {
   onSwap: (group: string, id: string | undefined) => void;
   onQty: (i: number, v: string) => void;
   onClose: () => void;
+  element?: string; // element the charts point at
+  floor?: string; // floor the floor bars point at
+  onElement: (id: string | null) => void;
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -48,6 +54,7 @@ export function DrawingPanel(p: Props) {
   const cmhc = /^(AB|BC|SK|MB|ON|QC|NB|NS|PE|NL|YT|NT|NU)_/.test(R.name);
   const design = R.name.replace(/_Drawings.*$/, "").replace(/_/g, " ");
 
+  const [view, setView] = useState<"plan" | "3d">("plan");
   if (!plan) return null;
   const hasWalls = (plan.walls ?? []).length > 0;
 
@@ -55,6 +62,14 @@ export function DrawingPanel(p: Props) {
     <aside className="drawings no-print" aria-label="Drawings">
       <div className="dp-head">
         <h2>Drawings</h2>
+        <span className="seg small" role="group" aria-label="View">
+          <button aria-pressed={view === "plan"} onClick={() => setView("plan")}>
+            Plan
+          </button>
+          <button aria-pressed={view === "3d"} onClick={() => setView("3d")}>
+            3D
+          </button>
+        </span>
         <button className="link" onClick={p.onClose}>
           Hide
         </button>
@@ -69,24 +84,43 @@ export function DrawingPanel(p: Props) {
           ))}
         </div>
       )}
-      <Viewer
-        key={p.plan}
-        report={R}
-        planIx={p.plan}
-        groups={groups}
-        pick={p.pick}
-        lit={p.lit}
-        edits={p.edits}
-        onPick={p.onPick}
-        qty={p.qty}
-        kg={p.kg}
-      />
-      <p className="source">
-        {sheetOf(plan.page) ? `${sheetOf(plan.page)!.sheet_no} ${sheetOf(plan.page)!.title}` : plan.title}
-        {plan.page ? `, PDF page ${plan.page}. ` : ". "}
-        {cmhc ? `Source: Canada Mortgage and Housing Corporation (CMHC), Housing Design Catalogue: ${design}.` : ""}
-      </p>
-
+      {view === "3d" ? (
+        <Model3D
+          report={R}
+          plan={p.plan}
+          pick={p.pick}
+          lit={p.lit}
+          edits={p.edits}
+          kg={p.kg}
+          element={p.element}
+          floor={p.floor}
+          onElement={p.onElement}
+          onPick={(k, pick) => {
+            if (k !== p.plan) p.onPlan(k);
+            p.onPick(pick);
+          }}
+        />
+      ) : (
+        <>
+        <Viewer
+          key={p.plan}
+          report={R}
+          planIx={p.plan}
+          groups={groups}
+          pick={p.pick}
+          lit={p.lit}
+          edits={p.edits}
+          onPick={p.onPick}
+          qty={p.qty}
+          kg={p.kg}
+        />
+        <p className="source">
+          {sheetOf(plan.page) ? `${sheetOf(plan.page)!.sheet_no} ${sheetOf(plan.page)!.title}` : plan.title}
+          {plan.page ? `, PDF page ${plan.page}. ` : ". "}
+          {cmhc ? `Source: Canada Mortgage and Housing Corporation (CMHC), Housing Design Catalogue: ${design}.` : ""}
+        </p>
+        </>
+      )}
       {hasWalls ? (
         <table className="plain compact dp-groups">
           <thead>
@@ -124,7 +158,9 @@ export function DrawingPanel(p: Props) {
         <p className="muted small">This result has no wall-by-wall data. Read the set again to click walls.</p>
       )}
 
-      {group ? (
+      {p.pick?.part && view === "3d" ? (
+        <PartDetail report={R} part={p.pick.part} qty={p.qty} kg={p.kg} onQty={p.onQty} />
+      ) : group ? (
         <Detail {...p} group={group} wall={wall} groupKg={groupKg(group)} />
       ) : (
         hasWalls && <p className="muted small dp-hint">Click a wall on the drawing, or a row above.</p>
@@ -610,18 +646,75 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
                       checked={p.active[s.group] === s.id}
                       onChange={(e) => p.onSwap(s.group, e.target.checked ? s.id : undefined)}
                     />{" "}
-                    {s.label}
+                    {arrows(s.label)}
                     {u && (
                       <span className="muted small block num">
                         {fmt(u.before, 1)} → {fmt(u.after, 1)} kgCO₂e per {u.unit}
                       </span>
                     )}
                   </label>
-                  <span className="num muted">−{fmt(s.saved_kg)}</span>
+                  <span className={`num ${s.saved_kg >= 0 ? "good" : "bad"}`}>{signed(-s.saved_kg)}</span>
                 </li>
               );
             })}
           </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A slab or the roof picked on the 3D model: its carbon and the rows behind it. */
+function PartDetail({ report: R, part: id, qty, kg, onQty }: { report: Report; part: string; qty: number[]; kg: number[]; onQty: (i: number, v: string) => void }) {
+  const parts = useMemo(() => buildModel(R).parts, [R]);
+  const part = parts.find((x) => x.id === id);
+  if (!part) return null;
+  const d = describe(R, kg, {}, part, parts);
+  const rows = partRows(R, part);
+  return (
+    <div className="dp-detail">
+      <h3>{d.title}</h3>
+      <dl className="facts dp-facts">
+        <div>
+          <dt>Size</dt>
+          <dd className="num">{d.line}</dd>
+        </div>
+        <div>
+          <dt>Carbon</dt>
+          <dd>
+            <b className="num">{fmt(d.kg)}</b> kgCO₂e
+            {d.m2 > 0 && <span className="muted num"> · {fmt(d.kg / d.m2, 1)} per m²</span>}
+          </dd>
+        </div>
+      </dl>
+      {rows.length > 0 && (
+        <>
+          <h4>Layers</h4>
+          <table className="plain compact dp-layers">
+            <thead>
+              <tr>
+                <th>Layer</th>
+                <th className="r">Quantity</th>
+                <th className="r">kgCO₂e</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((i) => (
+                <tr key={i}>
+                  <td>
+                    <span className="dp-layer-name" title={R.boq[i].item}>
+                      {tidy(R.boq[i].item)}
+                    </span>
+                    <span className={`st ${R.boq[i].status}`}>{R.boq[i].status}</span>
+                  </td>
+                  <td className="r nowrap">
+                    <QtyInput row={R.boq[i]} qty={qty[i]} onCommit={(v) => onQty(i, v)} />
+                  </td>
+                  <td className="r num">{fmt(kg[i])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </>
       )}
     </div>

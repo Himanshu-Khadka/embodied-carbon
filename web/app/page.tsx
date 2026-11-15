@@ -3,9 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Results } from "@/components/Results";
 import { Loading } from "@/components/Loading";
-import { type Stage, Start } from "@/components/Start";
+import { type SavedProject, type Stage, Start } from "@/components/Start";
 import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
+import { TopBar } from "@/components/TopBar";
+import { Compare, type Meta } from "@/components/Compare";
+import { MaterialList } from "@/components/MaterialList";
 
 const MAX_BYTES = 150 * 1024 * 1024;
 
@@ -15,13 +18,31 @@ export default function Home() {
   const [report, setReport] = useState<Report | null>(null);
   const [loads, setLoads] = useState(0); // new key per load resets edits
   const picker = useRef<HTMLInputElement>(null);
-  const [user, setUser] = useState<string | null>(null);
+  const [user, setUser] = useState<string | null | undefined>(undefined);
+  const [accounts, setAccounts] = useState(false); // saved projects exist only with accounts
+  const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
+  const [projects, setProjects] = useState<SavedProject[]>([]);
+  const [compare, setCompare] = useState<{ ids: [string, string]; a: Report; b: Report } | null>(null);
+  const [listing, setListing] = useState(false); // the material list page (no drawing set)
+  const loadProjects = () =>
+    fetch("/api/projects")
+      .then((r) => (r.ok ? r.json() : { projects: [] }))
+      .then((d) => setProjects(d.projects ?? []))
+      .catch(() => setProjects([]));
 
   useEffect(() => {
-    fetch("/api/login")
+    fetch("/api/auth/me")
       .then((r) => r.json())
-      .then((d) => setUser(d.user ?? null))
+      .then((d) => {
+        setUser(d.mode === "open" ? null : (d.user?.name ?? null));
+        setAccounts(d.mode === "accounts");
+      })
       .catch(() => setUser(null));
+    loadProjects();
+    fetch("/api/account/prefs")
+      .then((r) => (r.ok ? r.json() : { prefs: {} }))
+      .then((d) => setJurisdiction(d.prefs?.jurisdiction ?? ""))
+      .catch(() => {});
     fetch("/api/samples")
       .then((r) => (r.ok ? r.json() : []))
       .then(setSamples)
@@ -32,7 +53,10 @@ export default function Home() {
     const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
     if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
     setReport(data);
+    setCompare(null);
+    setListing(false);
     setLoads((n) => n + 1);
+    if (data.project_id) loadProjects();
     setStage({ kind: "idle" });
     window.scrollTo({ top: 0 });
   }
@@ -59,6 +83,41 @@ export default function Home() {
     }
   }
 
+  async function openProject(id: string) {
+    setReport(null);
+    setStage({ kind: "reading", file: "saved project", size: 0, since: Date.now() });
+    try {
+      await finish(await fetch(`/api/projects/${encodeURIComponent(id)}`));
+    } catch (e) {
+      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function compareProjects(a: string, b: string) {
+    setReport(null);
+    setStage({ kind: "reading", file: "two saved projects", size: 0, since: Date.now() });
+    try {
+      const [ra, rb] = await Promise.all(
+        [a, b].map(async (id) => {
+          const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+          const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
+          if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
+          return data as Report;
+        }),
+      );
+      setCompare({ ids: [a, b], a: ra, b: rb });
+      setStage({ kind: "idle" });
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function deleteProject(id: string) {
+    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    if (res?.ok) setProjects((all) => all.filter((p) => p.id !== id));
+  }
+
   async function openSample(name: string) {
     if (!name) return;
     setReport(null);
@@ -72,14 +131,15 @@ export default function Home() {
 
   return (
     <>
-      <div className="topbar">
-        <span className="wordmark">
-          Carbon Ledger
-        </span>
+      <TopBar place="reports" user={user}>
         {report && <span className="file" title={report.name}>{report.name}</span>}
-        <span className="spacer" />
+        {compare && !report && (
+          <button className="btn" onClick={() => setCompare(null)}>
+            Back to projects
+          </button>
+        )}
         {samples.length > 0 && (
-          <select aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
+          <select className="field sm" aria-label="Open a sample drawing set" value="" onChange={(e) => openSample(e.target.value)}>
             <option value="">Samples</option>
             {samples.map((n) => (
               <option key={n}>{n}</option>
@@ -100,7 +160,7 @@ export default function Home() {
                 if (f) analyze(f);
               }}
             />
-            <button className="btn quiet tip tip-below" data-tip="The whole report as a PDF, every row with its sheet and page." onClick={() => printReport(report.name)}>
+            <button className="btn tip tip-below" data-tip="The whole report as a PDF, every row with its sheet and page." onClick={() => printReport(report.name)}>
               Download PDF
             </button>
             <button className="btn tip tip-below" data-tip="Read another drawing set. Edits on this one are lost." onClick={() => picker.current?.click()}>
@@ -108,24 +168,34 @@ export default function Home() {
             </button>
           </>
         )}
-        <a className="link" href="/developers">API</a>
-        {user && (
-          <button
-            className="link"
-            title={`Signed in as ${user}`}
-            onClick={() => fetch("/api/login", { method: "DELETE" }).finally(() => (window.location.href = "/login"))}
-          >
-            Sign out
-          </button>
-        )}
-      </div>
+      </TopBar>
       <main>
         {report ? (
-          <Results key={loads} report={report} />
+          <Results key={loads} report={report} jurisdiction={jurisdiction} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} />
+        ) : listing ? (
+          <MaterialList onResult={finish} onBack={() => setListing(false)} />
+        ) : compare ? (
+          <div className="desk">
+            <Compare
+              a={compare.a}
+              b={compare.b}
+              meta={compare.ids.map((id) => projects.find((p) => p.id === id) ?? { name: "" }) as [Meta, Meta]}
+              onOpen={(k) => openProject(compare.ids[k])}
+            />
+          </div>
         ) : (
-          <Start stage={stage} onFile={analyze} />
+          <Start
+            stage={stage}
+            onFile={analyze}
+            accounts={accounts}
+            projects={projects}
+            onOpen={openProject}
+            onDelete={deleteProject}
+            onCompare={compareProjects}
+            onList={() => setListing(true)}
+          />
         )}
       </main>
     </>
