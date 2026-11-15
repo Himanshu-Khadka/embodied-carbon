@@ -122,3 +122,27 @@ def test_overhang_note():
 
     assert OVERHANG_NOTE.search('4:12 SLOPE 12" TYP OVERHANG UNLESS OTHERWISE NOTED').group(1) == "12"
     assert OVERHANG_NOTE.search('24" OVERHANG').group(1) == "24"
+
+
+def test_roof_slope_measured_on_the_elevations():
+    """Toronto sets draw the slope note as lines: the slope comes from the
+    roof edges on the elevations (3:12), shed or gable from their shape."""
+    from embodied_carbon.roof import elevation_slope
+
+    for name, form in (("toronto/9671-G2H-0.pdf", "shed"), ("toronto/9602-LSH-0.pdf", "gable"), ("toronto/95ac-L2H-0.pdf", None)):
+        path = public(name)
+        rise, _, shape, span = elevation_slope(pymupdf.open(path), path)
+        assert shape == form
+        assert rise == (3.0 if form else 0.0)
+    # the studio laneway suite's gable ends are its long (10 m) sides
+    path = public("toronto/9602-LSH-0.pdf")
+    assert 9.5 < elevation_slope(pymupdf.open(path), path)[3] < 11
+
+
+def test_rows_of_windows_split_by_their_labels():
+    """Three 24x48 windows side by side with thin posts between them (too
+    thin to show as wall): three windows, not one wide opening."""
+    storey = wall_takeoff(public("toronto/9671-G2H-0.pdf"))["storeys"][0]
+    windows = [o for o in storey["openings_pt"] if o["kind"] == "window"]
+    assert len(windows) == 3
+    assert all(abs(o["height_m"] - 1.219) < 0.01 for o in windows)

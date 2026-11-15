@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildModel, edgeDistance, grow, metresPerPx, overlap, partIs, partRows, placeOn, type Pt, roofForm, roofTriangles } from "@/lib/model3d";
+import { buildModel, edgeDistance, gableTriangles, grow, metresPerPx, overlap, partIs, partRows, placeOn, type Pt, roofForm, roofTriangles } from "@/lib/model3d";
 import type { Plan, Report } from "@/lib/types";
 import { report } from "./fixture";
 
@@ -233,3 +233,21 @@ describe("gable roof", () => {
     expect(g.element).toBe("walls");
   });
 });
+
+describe("shed roof and ridge direction", () => {
+  const rect = { x0: 0, x1: 10, z0: 0, z1: 4 };
+  it("runs the walls up to a shed roof: two sloping sides and the tall wall", () => {
+    const g = gableTriangles(rect, 2.7, 3 / 12, "shed");
+    // 4 m run at 3:12 = 1 m: two side triangles (2 x half x 4 x 1) + the 10 m high wall x 1 m
+    expect(g.area).toBeCloseTo(14, 5);
+    const ys = g.tris.filter((_, i) => i % 3 === 1);
+    expect(Math.max(...ys)).toBeCloseTo(3.7, 5);
+  });
+  it("turns the gable when its end is as wide as the long side", () => {
+    const along = gableTriangles(rect, 2.7, 6 / 12);
+    const across = gableTriangles(rect, 2.7, 6 / 12, "gable", true);
+    expect(along.area).toBeCloseTo(4 * 1, 5); // ends 4 m wide, 1 m high
+    expect(across.area).toBeCloseTo(10 * 2.5, 5); // ends 10 m wide, 2.5 m high
+  });
+});
+

@@ -25,7 +25,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 21  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 22  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -152,6 +152,7 @@ def roof_shape(roof):
         "slope": roof.get("slope"),
         "overhang_m": roof.get("overhang_m"),
         "plan_area_m2": roof.get("plan_area_m2"),
+        "gable_span_m": roof.get("gable_span_m"),  # width of a gable end: which way the ridge runs
     }
 
 

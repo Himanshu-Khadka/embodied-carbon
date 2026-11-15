@@ -172,6 +172,31 @@ def wall_openings(page, outline_pt, segments, mm_per_pt, pdf_path=None, index=No
                 key=lambda lb: math.dist(mid, lb[:2]),
                 default=None,
             )
+            # several size labels along one gap: a row of openings with posts
+            # between them (posts are too thin to show as wall). One opening per
+            # label, centred where the label sits.
+            row = sorted(
+                (t, lb)
+                for lb in labels
+                for t in [(lb[0] - a[0]) * ux + (lb[1] - a[1]) * uy]
+                if g0 <= t <= g1 and abs((lb[0] - a[0]) * uy - (lb[1] - a[1]) * ux) * mm_per_pt < LABEL_MM
+            )
+            if len(row) >= 2:
+                for t, lb in row:
+                    half = lb[2] / mm_per_pt / 2
+                    s0, s1 = max(g0, t - half), min(g1, t + half)
+                    kind = lb[4] or "window"
+                    height = lb[3] / 1000
+                    found.append(
+                        {
+                            "kind": kind,
+                            "pt": [(a[0] + ux * s0, a[1] + uy * s0), (a[0] + ux * s1, a[1] + uy * s1)],
+                            "height_m": round(height, 3),
+                            "sill_m": round(0.0 if kind != "window" else max(HEAD_M - height, 0.3), 3),
+                            "height_read": True,
+                        }
+                    )
+                continue
             n = 1
             if label:
                 n = max(1, round(gap_mm / label[2]))

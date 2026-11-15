@@ -177,7 +177,7 @@ export interface Report {
   api?: { model: string; input_tokens: number; output_tokens: number; cost_usd: number } | null;
   by_floor?: Record<string, number>;
   // main roof slope for the 3D model (engine version 18 on, may be missing)
-  roof?: { rise_per_12: number; slope?: string | null; overhang_m?: number | null; plan_area_m2?: number | null } | null;
+  roof?: { rise_per_12: number; slope?: string | null; overhang_m?: number | null; plan_area_m2?: number | null; gable_span_m?: number | null } | null;
   stages?: Stages;
 }
 

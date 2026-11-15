@@ -13,7 +13,7 @@ import pymupdf
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from embodied_carbon.concrete import PT_TO_MM, check_scale, view_scale
+from embodied_carbon.concrete import PT_TO_MM, check_scale, scale_in, view_scale
 from embodied_carbon.intake import find_sheet
 
 
@@ -146,6 +146,80 @@ def set_slope(doc):
     return rise, found[rise][0]
 
 
+ELEVATION_LINE_PT = 50  # roof edges on an elevation are long lines; stone and hatching are short
+SLOPE_LINES_MIN = 5  # this many long lines at one slope across the elevations make it the roof
+
+
+def elevation_slope(doc, pdf_path):
+    """Roof slope measured on the elevation drawings, for sets whose slope
+    note is drawn as lines (not text): the most common angle of the long
+    sloped solid lines (roof edges, fascia, soffit), as rise per 12, and
+    whether the roof is a gable (two slopes meeting at a ridge) or a shed,
+    and for a gable how wide its end is (m), which says which way the ridge runs.
+    (0, None, None, None) when the elevations show no clear roof slope (flat)."""
+    from collections import Counter
+
+    from embodied_carbon.intake import index_sheets
+    from embodied_carbon.wallnet import drawing_segments
+
+    counts, pages, lines = Counter(), {}, {}
+    for sheet in index_sheets(pdf_path):
+        title = sheet["title"].upper()
+        if "ELEVATION" not in title or "OPTION 2" in title:
+            continue  # the first roof option is the one measured
+        page = doc[sheet["page"] - 1]
+        for drawing in page.get_drawings():
+            dashes = (drawing.get("dashes") or "").strip()
+            if dashes and dashes.split("]")[0].strip("[ 0.,"):
+                continue  # dashed: reference lines (angular plane), hidden edges
+            for a, b in drawing_segments(drawing):
+                if math.dist(a, b) < ELEVATION_LINE_PT:
+                    continue
+                angle = abs(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))) % 180
+                angle = min(angle, 180 - angle)
+                if not 4 < angle < 60:
+                    continue
+                rise = round(12 * math.tan(math.radians(angle)) * 2) / 2
+                counts[rise] += 1
+                pages.setdefault(rise, sheet["page"])
+                lines.setdefault((rise, sheet["page"]), []).append((a, b))
+    if not counts:
+        return 0.0, None, None, None
+    rise = max(counts, key=lambda r: (counts[r], -r))
+    rest = max((counts[r] for r in counts if abs(r - rise) > 0.5), default=0)
+    if counts[rise] < SLOPE_LINES_MIN or counts[rise] < 1.5 * rest:
+        return 0.0, None, None, None
+    page = pages[rise]
+    found = [seg for r in (rise - 0.5, rise, rise + 0.5) for seg in lines.get((r, page), [])]
+    # gable: on some elevation a rising and a falling roof line meet at their top
+    span = None
+    for i, (a1, b1) in enumerate(found):
+        for a2, b2 in found[i + 1 :]:
+            t1, t2 = min((a1, b1), key=lambda p: p[1]), min((a2, b2), key=lambda p: p[1])
+            s1 = (b1[1] - a1[1]) * (b1[0] - a1[0]) > 0
+            s2 = (b2[1] - a2[1]) * (b2[0] - a2[0]) > 0
+            if s1 != s2 and math.dist(t1, t2) < 3:
+                xs = (a1[0], b1[0], a2[0], b2[0])
+                span = max(span or 0, max(xs) - min(xs))
+    if span is None:
+        return rise, page, "shed", None
+    # how wide the gable end is, to tell which way the ridge runs
+    scale = None
+    try:  # the sheet scale, often drawn as lines: read by OCR first
+        from embodied_carbon import ocr
+
+        scale = next((scale_in(t) for t, _ in ocr.page_lines(pdf_path, page - 1) if scale_in(t)), None)
+    except Exception:
+        pass
+    if scale is None:
+        try:
+            scale = view_scale(doc[page - 1], "ELEVATION")
+        except ValueError:
+            pass
+    span_m = span * PT_TO_MM * scale / 1000 if scale else None
+    return rise, page, "gable", span_m
+
+
 def outline_roof(pdf_path, index, title):
     """Roof for sets that draw the roof plan as plain lines.
 
@@ -185,13 +259,20 @@ def outline_roof(pdf_path, index, title):
     grown = outline.buffer(overhang * 1000 / mm_per_pt, join_style=2)
     plan_area = grown.area * (mm_per_pt / 1000) ** 2
     rise, slope_page = set_slope(doc)
+    measured = gable_span = None
+    if not rise:  # no slope note in the text: measure it on the elevations
+        rise, slope_page, measured, gable_span = elevation_slope(doc, pdf_path)
     doc.close()
     width, length = sides[0] + 2 * overhang, sides[1] + 2 * overhang
     factor = math.sqrt(1 + (rise / 12) ** 2)
     if rise:
         run = width / 2
-        shape = "shed roof (sheet title)" if "SHED" in title.upper() else "gable ASSUMED"
-        slope = f"{rise:g}:12 (page {slope_page}), {shape}"
+        if measured:
+            shape = f"{measured} roof (measured on the elevations)"
+            slope = f"{rise:g}:12 (measured on the elevations, page {slope_page}), {shape}"
+        else:
+            shape = "shed roof (sheet title)" if "SHED" in title.upper() else "gable ASSUMED"
+            slope = f"{rise:g}:12 (page {slope_page}), {shape}"
         faces = [
             {
                 "tag": "R1",
@@ -233,6 +314,7 @@ def outline_roof(pdf_path, index, title):
         "roof_area_m2": plan_area * factor,
         "overhang_m": overhang,
         "overhang_source": source,
+        "gable_span_m": gable_span,
     }
 
 
