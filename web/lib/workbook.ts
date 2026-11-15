@@ -5,7 +5,7 @@
 
 import { lifeCycle, rowKg, swapCost } from "./carbon";
 import { dwellings } from "./dwellings";
-import { ELEMENTS, elementOf } from "./elements";
+import { elementIn, elementsFor } from "./elements";
 import { FAMILIES, familyOf } from "./families";
 import { floorOf } from "./floors";
 import { checkTargets, resultText } from "./targets";
@@ -80,13 +80,13 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
   summary.push(["Cities divide by heated floor area; check the floor area above matches their rule."]);
 
   // Contribution analysis
-  const contrib: Cell[][] = [[b("By building element"), b("kgCO₂e"), b("kgCO₂e/m²"), b("Share")]];
+  const contrib: Cell[][] = [[b(R.kind === "list" ? "By group" : "By building element"), b("kgCO₂e"), b("kgCO₂e/m²"), b("Share")]];
   const byEl = new Map<string, number>();
   R.boq.forEach((row, i) => {
-    const e = elementOf(row.category).label;
+    const e = elementIn(R, row.category).label;
     byEl.set(e, (byEl.get(e) ?? 0) + kg[i]);
   });
-  for (const label of [...ELEMENTS.map((e) => e.label), "Other"]) {
+  for (const label of [...elementsFor(R).map((e) => e.label), "Other"]) {
     const v = byEl.get(label);
     if (v) contrib.push([label, int(v), area ? { v: v / area, s: "dec" } : "–", pct(share(v))]);
   }
@@ -116,7 +116,7 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
   const materials: Cell[][] = [head.map(b)];
   R.boq.forEach((row, i) =>
     materials.push([
-      elementOf(row.category).label,
+      elementIn(R, row.category).label,
       row.category,
       row.assembly,
       row.item,

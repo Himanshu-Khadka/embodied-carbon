@@ -145,6 +145,9 @@ export interface Plan {
 
 export interface Report {
   version: number;
+  kind?: "drawings" | "list"; // "list": a material list with no drawing set (engine items.py)
+  // material list rows marked existing (kept in a renovation): not in the total
+  reused?: { total_kg: number; rows: BoqRow[] };
   name: string;
   module: string;
   total_kg: number;

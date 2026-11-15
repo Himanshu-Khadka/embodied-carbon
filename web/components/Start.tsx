@@ -23,9 +23,10 @@ interface Props {
   onDelete?: (id: string) => void;
   onCompare?: (a: string, b: string) => void;
   accounts?: boolean; // projects are saved only with accounts
+  onList?: () => void; // open the material list (no drawing set)
 }
 
-export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompare, accounts = false }: Props) {
+export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompare, accounts = false, onList }: Props) {
   const [over, setOver] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]); // two projects to compare, oldest pick first
   const choose = (id: string, on: boolean) => setChosen((c) => (on ? [...c.filter((x) => x !== id), id].slice(-2) : c.filter((x) => x !== id)));
@@ -65,6 +66,15 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
         />
         <Idle stage={stage} pick={() => input.current?.click()} />
       </div>
+      {onList && (
+        <p className="or-list">
+          No drawing set?{" "}
+          <button className="link" disabled={busy} onClick={onList}>
+            Enter a material list
+          </button>{" "}
+          for a deck, slab, fence, garage, addition or renovation.
+        </p>
+      )}
 
       {accounts && (
         <section className="saved">
@@ -88,7 +98,7 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
               <thead>
                 <tr>
                   {projects.length > 1 && onCompare && <th style={{ width: 32 }} />}
-                  <th>Drawing set</th>
+                  <th>Project</th>
                   <th>Read</th>
                   <th className="r">A1–A3, t CO₂e</th>
                   <th />

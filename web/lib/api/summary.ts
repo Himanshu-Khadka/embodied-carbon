@@ -92,9 +92,11 @@ export function summarize(r: Report): Summary {
     })),
     gaps: (r.gaps ?? []).map((g) => ({ missing: g.lost, reason: g.reason, ...(g.action ? { action: g.action } : {}) })),
     not_counted: r.not_counted ?? [],
-    read_by: r.engine === "hybrid" ? "drawing rules, AI filled gaps" : "drawing rules",
+    read_by: r.kind === "list" ? "material list" : r.engine === "hybrid" ? "drawing rules, AI filled gaps" : "drawing rules",
     engine_version: r.version,
     ai_cost_usd: r.api?.cost_usd ?? 0,
-    note: "Estimate from the drawings. assumed_share is the part of the total that rests on typical values, not on the drawings; gaps lists what could not be read.",
+    note: r.kind === "list"
+      ? "Estimate from the material list as sent. assumed_share is the part of the total that used a default (named on the row); gaps lists rows that could not be counted."
+      : "Estimate from the drawings. assumed_share is the part of the total that rests on typical values, not on the drawings; gaps lists what could not be read.",
   };
 }

@@ -8,6 +8,7 @@ import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
 import { TopBar } from "@/components/TopBar";
 import { Compare, type Meta } from "@/components/Compare";
+import { MaterialList } from "@/components/MaterialList";
 
 const MAX_BYTES = 150 * 1024 * 1024;
 
@@ -22,6 +23,7 @@ export default function Home() {
   const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [compare, setCompare] = useState<{ ids: [string, string]; a: Report; b: Report } | null>(null);
+  const [listing, setListing] = useState(false); // the material list page (no drawing set)
   const loadProjects = () =>
     fetch("/api/projects")
       .then((r) => (r.ok ? r.json() : { projects: [] }))
@@ -52,6 +54,7 @@ export default function Home() {
     if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
     setReport(data);
     setCompare(null);
+    setListing(false);
     setLoads((n) => n + 1);
     if (data.project_id) loadProjects();
     setStage({ kind: "idle" });
@@ -171,6 +174,8 @@ export default function Home() {
           <Results key={loads} report={report} jurisdiction={jurisdiction} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} />
+        ) : listing ? (
+          <MaterialList onResult={finish} onBack={() => setListing(false)} />
         ) : compare ? (
           <div className="desk">
             <Compare
@@ -189,6 +194,7 @@ export default function Home() {
             onOpen={openProject}
             onDelete={deleteProject}
             onCompare={compareProjects}
+            onList={() => setListing(true)}
           />
         )}
       </main>

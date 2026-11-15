@@ -74,6 +74,7 @@ export default function Developers() {
             </thead>
             <tbody>
               <tr><td className="code">POST /api/v1/estimate</td><td>PDF in (upload or <span className="code">pdf_url</span>), A1–A3 estimate out. <span className="code">detail</span> = summary, rows or full.</td></tr>
+              <tr><td className="code">POST /api/v1/materials</td><td>Material list in (no drawings: a deck, slab, garage, addition), A1–A3 estimate out.</td></tr>
               <tr><td className="code">GET /api/v1/me</td><td>Check a key.</td></tr>
               <tr><td className="code">GET /api/v1/openapi.json</td><td>OpenAPI spec, for ChatGPT actions, Postman and code generators.</td></tr>
               <tr><td className="code">POST /api/mcp</td><td>MCP server for Claude, Cursor and other AI tools.</td></tr>
@@ -90,6 +91,14 @@ export default function Developers() {
   -H "Authorization: Bearer ${key}" \\
   -H "Content-Type: application/json" \\
   -d '{"pdf_url": "https://example.com/drawings.pdf", "detail": "rows"}'`}</Code>
+
+          <h2>A material list, no drawings</h2>
+          <Code>{`curl -X POST ${site}/api/v1/materials \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"name": "Deck", "items": [
+        {"description": "2x6 decking", "qty": 120, "unit": "m"},
+        {"description": "25 MPa concrete piers", "qty": 0.4, "unit": "m3"}]}'`}</Code>
 
           <h2>Claude Code, Cursor (remote MCP)</h2>
           <Code>{`claude mcp add --transport http carbon-ledger ${site}/api/mcp \\

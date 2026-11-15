@@ -22,7 +22,9 @@ const R = 92; // outer radius
 const W = 34; // ring width
 const GAP = 0.012; // radians between slices
 
-function arc(a0: number, a1: number, r0: number, r1: number) {
+function arc(a0: number, a1: number, r0: number, r1: number): string {
+  // a whole ring (one slice): an arc back to its own start draws nothing, so draw two halves
+  if (a1 - a0 >= 2 * Math.PI - 1e-6) return arc(a0, a0 + Math.PI, r0, r1) + " " + arc(a0 + Math.PI - 0.02, a0 + 2 * Math.PI + 0.02, r0, r1);
   const p = (r: number, a: number) => `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
   const big = a1 - a0 > Math.PI ? 1 : 0;
   return `M${p(r1, a0)} A${r1} ${r1} 0 ${big} 1 ${p(r1, a1)} L${p(r0, a1)} A${r0} ${r0} 0 ${big} 0 ${p(r0, a0)} Z`;

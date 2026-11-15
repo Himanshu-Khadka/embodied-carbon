@@ -33,6 +33,7 @@ row with label and %, and the materials table names both.
 - Multi-unit sets show a per-dwelling line under Intensity; the count comes from the file name (labelled) or is typed under Dwellings.
 - Compare: tick two saved projects, Compare. One sheet: headline, by element and by material (pale bar A, full bar B), city limits. Lower carbon is green, higher red. Saved readings only, no edits.
 - Excel workbook (finish bar and materials toolbar): Summary with limits and sources, Contribution, Materials, Alternatives, Assumptions.
+- Material list (no drawing set): linked under the upload panel. Templates turn a few dimensions into rows that say how they were counted; rows that can't be counted go to the amber "Not counted" line with what to enter. The report is the normal report with the user's groups in place of building elements; floors, piles, sheets and dwellings are hidden; existing rows sit under "Kept, not counted".
 - Drawing labels show in sentence case; the exact label stays in the row's source trail ("As drawn").
 
 ## Taste gate log

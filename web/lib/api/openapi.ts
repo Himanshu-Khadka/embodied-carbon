@@ -66,6 +66,56 @@ export function openapi(server: string) {
           },
         },
       },
+      "/api/v1/materials": {
+        post: {
+          operationId: "estimateMaterialList",
+          summary: "Estimate embodied carbon for a material list (no drawings)",
+          description:
+            "For anything that is not a house drawing set: a deck, slab, fence, garage, addition, renovation or small commercial job. " +
+            "Each item names a material (key from the catalogue, or free text like '2x6 lumber' or '25 MPa concrete'), a quantity and a unit. " +
+            "Items that can't be matched or converted come back under gaps; nothing is guessed silently. Items with existing=true are kept, not counted.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["items"],
+                  properties: {
+                    name: { type: "string" },
+                    floor_area_m2: { type: "number", description: "For kgCO2e per m2; leave out for a deck or fence." },
+                    detail: { $ref: "#/components/schemas/Detail" },
+                    items: {
+                      type: "array",
+                      maxItems: 500,
+                      items: {
+                        type: "object",
+                        required: ["qty", "unit"],
+                        properties: {
+                          description: { type: "string", example: "2x6 SPF joists" },
+                          material: { type: "string", description: "Material key; when left out the description is matched." },
+                          qty: { type: "number" },
+                          unit: { type: "string", example: "m", description: "m3, m2, m, kg, t, ft3, yd3, ft2, ft, lb, board feet" },
+                          thickness_mm: { type: "number", description: "For an area of boards, slabs or insulation." },
+                          r_value: { type: "number", description: "Imperial R-value, for an area of insulation." },
+                          rsi: { type: "number" },
+                          strength_mpa: { type: "number", description: "Concrete strength." },
+                          group: { type: "string", example: "Deck" },
+                          existing: { type: "boolean", description: "Kept in a renovation: listed apart, not counted." },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "The estimate", content: { "application/json": { schema: { $ref: "#/components/schemas/Estimate" } } } },
+            "400": err, "401": err, "429": err, "502": err, "503": err,
+          },
+        },
+      },
       "/api/v1/me": {
         get: {
           operationId: "checkKey",
