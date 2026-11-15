@@ -190,9 +190,7 @@ def elevation_slope(doc, pdf_path):
     if counts[rise] < SLOPE_LINES_MIN or counts[rise] < 1.5 * rest:
         return 0.0, None, None, None
     page = pages[rise]
-    # gable: on some elevation a rising and a falling roof line meet at their top
-    found = [l for r in (rise - 0.5, rise, rise + 0.5) for l in lines.get((r, page), [])]
-    tops = [(min((a, b), key=lambda p: p[1]), (b[1] - a[1]) * (b[0] - a[0]) > 0) for a, b in found]
+    found = [seg for r in (rise - 0.5, rise, rise + 0.5) for seg in lines.get((r, page), [])]
     # gable: on some elevation a rising and a falling roof line meet at their top
     span = None
     for i, (a1, b1) in enumerate(found):
