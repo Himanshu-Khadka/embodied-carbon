@@ -27,13 +27,19 @@ cookie holds a random token and the database keeps only its SHA-256.
 | Env var | What it does |
 |---|---|
 | `DATABASE_URL` | `mysql://user:password@host:3306/database`. Turns accounts on. |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | The same thing in parts, instead of `DATABASE_URL`. Easier when the password has `@ # /` in it. `DB_HOST` (default `127.0.0.1`) and `DB_PORT` (3306) only if different. |
 | `APP_URL` | `https://your-site`, used in emailed links (required in production). |
 | `SMTP_URL`, `MAIL_FROM` | Outgoing email for reset and email-check links, e.g. `smtps://user:pw@smtp.hostinger.com:465`. Without it, reset by email is off. |
 | `SIGNUP` | `open` (default) or `closed`. |
 | `AUTH_DISABLED` | `1` opens a production site with no database to everyone. Never on a public site. |
 | `DB_MIGRATE_ON_START` | `0` stops the server applying migrations at start; run `npm run db:migrate` yourself. |
 
-Without `DATABASE_URL`: the old `AUTH_USERS` gate still works if set; otherwise development is open
+On Hostinger: hPanel, Websites, the site, Node.js, Environment variables. Add `DB_NAME` and `DB_USER`
+(both look like `u123456789_name`, shown under Databases), `DB_PASSWORD` and `APP_URL`, then redeploy.
+The tables are made on the first start. If the database does not answer, the site stays up and the
+sign-in page and `/api/health` say why (wrong password, wrong name, host not reachable).
+
+Without a database: the old `AUTH_USERS` gate still works if set; otherwise development is open
 and production refuses everyone. Limits: 8 wrong passwords per email or 30 per address in 15
 minutes, 5 sign-ups per address per hour, 3 reset emails per email per hour.
 

@@ -8,6 +8,7 @@ interface Me {
   mode: "accounts" | "env" | "open" | "closed";
   signup: boolean;
   reset: boolean;
+  database?: { state: "off" | "ok" | "error"; problem?: string };
 }
 
 export default function Login() {
@@ -32,6 +33,7 @@ export default function Login() {
       <form className="auth-card" onSubmit={onSubmit}>
         <h1>Sign in</h1>
         {me?.mode === "closed" && <p className="lead">Sign-in is not set up on this site yet.</p>}
+        {me?.database?.state === "error" && <ErrorLine text={`Sign-in is down: ${me.database.problem}.`} />}
         <label>
           {env ? "Name" : "Email"}
           <input name="email" type={env ? "text" : "email"} autoComplete={env ? "username" : "email"} required autoFocus />
