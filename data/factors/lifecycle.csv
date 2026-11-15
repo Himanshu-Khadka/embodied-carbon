@@ -27,3 +27,6 @@ pvc_window_awning,m2,25,ASSUMED: two 3 mm panes plus PVC frame (EPD gives no mas
 pvc_window_sliding,m2,25,ASSUMED: two 3 mm panes plus PVC frame (EPD gives no mass),regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass (frame treated the same),
 flat_glass,kg,1,mass is the quantity,regional,1,RICS 2nd ed.: glass,30,RICS 2nd ed.: windows,61,0,39,RICS 2nd ed.: glass,
 steel_door,m2,25,ASSUMED: insulated steel slab and frame (EPD mass not read),national,1,RICS 2nd ed.: steel frame,20,RICS 2nd ed.: doors,98,0,2,RICS 2nd ed.: light gauge galvanised steel,
+osb,m3,613,EPD 853 declared unit (oven dry),national,10,RICS 2nd ed.: timber floors (boards),60,RICS 2nd ed.: superstructure frame,0,99,1,RICS 2nd ed.: wood-panel products,0
+concrete_block,m3,2000,ASTM C90 normal-weight units: 2000 kg/m3 or more (EPD mass not read),local,5,taken from concrete in situ (RICS 2nd ed.); blockwork rate not read,60,RICS 2nd ed.: substructure and frame,97.5,0,2.5,taken from cast in situ concrete (RICS 2nd ed.),
+structural_steel,kg,1,mass is the quantity,national,1,RICS 2nd ed.: steel frame,60,RICS 2nd ed.: superstructure frame,86,0,14,taken from the steel pile rows (RICS 2nd ed.); sections rate not read,
