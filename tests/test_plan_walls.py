@@ -27,4 +27,4 @@ def test_roof_shape_for_the_3d_model():
     shape = roof_shape(
         {"rise_per_12": 4.0, "slope": "4:12 gable", "overhang_m": 0.3, "plan_area_m2": 62.6, "faces": []}
     )
-    assert shape == {"rise_per_12": 4.0, "slope": "4:12 gable", "overhang_m": 0.3, "plan_area_m2": 62.6}
+    assert shape == {"rise_per_12": 4.0, "slope": "4:12 gable", "overhang_m": 0.3, "plan_area_m2": 62.6, "gable_span_m": None}

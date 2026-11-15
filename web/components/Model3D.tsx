@@ -92,8 +92,8 @@ export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, 
     const wallArea = ext.reduce((s, x) => s + Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]) * x.h, 0);
     const c = elementKg(R, kg, "walls", part.floor);
     return {
-      title: "Gable-end walls",
-      line: `${fmt(part.area, 1)} m² above the eaves, both ends`,
+      title: "Walls above the eaves",
+      line: `${fmt(part.area, 1)} m² between the wall tops and the roof`,
       kg: wallArea + part.area > 0 ? (c * part.area) / (wallArea + part.area) : 0,
       m2: part.area,
     };
@@ -118,7 +118,10 @@ export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, 
 }
 
 /** What the drawings call the cladding and roofing, for the model's colours. */
-export function finishes(R: Report): { cladding: string; roofing: string } {
+export type WallPattern = "ribs" | "lap" | "brick" | "stone" | "stucco";
+export type RoofPattern = "shingle" | "metal" | "plain";
+
+export function finishes(R: Report): { cladding: string; roofing: string; wall: WallPattern; roof: RoofPattern } {
   const text = (cat: string) =>
     R.boq
       .filter((r) => r.category === cat)
@@ -127,27 +130,135 @@ export function finishes(R: Report): { cladding: string; roofing: string } {
       .toLowerCase();
   const w = text("Exterior walls");
   const r = text("Roof");
-  const cladding = /brick/.test(w)
-    ? "#9b5b45"
+  const [cladding, wall]: [string, WallPattern] = /brick/.test(w)
+    ? ["#9b5b45", "brick"]
     : /metal siding|steel siding|steel_cladding|metal_cladding/.test(w)
-      ? "#7d8489"
+      ? ["#7d8489", "ribs"]
       : /stone/.test(w)
-        ? "#a8a193"
+        ? ["#a8a193", "stone"]
         : /cedar|wood siding|wood_siding/.test(w)
-          ? "#a47b55"
+          ? ["#a47b55", "lap"]
           : /vinyl/.test(w)
-            ? "#ecebe5"
+            ? ["#ecebe5", "lap"]
             : /stucco/.test(w)
-              ? "#e3ddd0"
-              : "#dcd8ce"; // fibre cement and the rest: light painted siding
-  const roofing = /shingle|asphalt/.test(r)
-    ? "#4d5055"
+              ? ["#e3ddd0", "stucco"]
+              : ["#dcd8ce", "lap"]; // fibre cement and the rest: light painted lap siding
+  const [roofing, roof]: [string, RoofPattern] = /shingle|asphalt/.test(r)
+    ? ["#4d5055", "shingle"]
     : /membrane|epdm|tpo|bitumen|torch/.test(r)
-      ? "#8e9093"
+      ? ["#8e9093", "plain"]
       : /steel|metal/.test(r)
-        ? "#41474d"
-        : "#55585d";
-  return { cladding, roofing };
+        ? ["#41474d", "metal"]
+        : ["#55585d", "shingle"];
+  return { cladding, roofing, wall, roof };
+}
+
+/**
+ * Surface textures drawn on a canvas, light grey so the part's colour still
+ * shows through (and still fades when something else is picked). Each tile
+ * is `m` metres square; the meshes carry their own UVs in metres.
+ */
+const TEX_PX = 512;
+function patternTexture(kind: WallPattern | RoofPattern): THREE.Texture | null {
+  if (kind === "plain" || kind === "stucco" || typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = c.height = TEX_PX;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const tile = kind === "ribs" ? 1.2 : kind === "metal" ? 0.9 : 1;
+  const px = TEX_PX / tile; // pixels per metre
+  const fill = (v: number) => `rgb(${v},${v},${v})`;
+  g.fillStyle = fill(245);
+  g.fillRect(0, 0, TEX_PX, TEX_PX);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  if (kind === "ribs" || kind === "metal") {
+    // standing ribs: a dark edge and a light edge every 0.3 m
+    for (let x = 0; x < tile; x += 0.3) {
+      g.fillStyle = fill(200);
+      g.fillRect(x * px, 0, 0.012 * px, TEX_PX);
+      g.fillStyle = fill(255);
+      g.fillRect((x + 0.014) * px, 0, 0.02 * px, TEX_PX);
+      g.fillStyle = fill(232);
+      g.fillRect((x + 0.15) * px, 0, 0.004 * px, TEX_PX);
+    }
+  } else if (kind === "lap") {
+    // lap boards 0.2 m: a shadow line under each board's lower edge
+    for (let y = 0; y < tile; y += 0.2) {
+      const grd = g.createLinearGradient(0, y * px, 0, (y + 0.2) * px);
+      grd.addColorStop(0, fill(222));
+      grd.addColorStop(0.08, fill(250));
+      grd.addColorStop(1, fill(238));
+      g.fillStyle = grd;
+      g.fillRect(0, y * px, TEX_PX, 0.2 * px);
+    }
+  } else if (kind === "brick") {
+    const [bw, bh, j] = [0.2, 0.0667, 0.01];
+    g.fillStyle = fill(225);
+    g.fillRect(0, 0, TEX_PX, TEX_PX);
+    for (let row = 0, y = 0; y < tile - 1e-6; row++, y += bh)
+      for (let x = row % 2 ? -bw / 2 : 0; x < tile; x += bw) {
+        g.fillStyle = fill(205 + Math.round(rnd() * 50));
+        g.fillRect(x * px, y * px, (bw - j) * px, (bh - j) * px);
+      }
+  } else if (kind === "stone") {
+    g.fillStyle = fill(200);
+    g.fillRect(0, 0, TEX_PX, TEX_PX);
+    for (let y = 0; y < tile - 1e-6; y += 0.125) {
+      let x = -rnd() * 0.2;
+      while (x < tile) {
+        const w = 0.15 + rnd() * 0.25;
+        g.fillStyle = fill(215 + Math.round(rnd() * 40));
+        g.fillRect(x * px, y * px, (w - 0.015) * px, (0.11 + rnd() * 0.01) * px);
+        x += w;
+      }
+    }
+  } else if (kind === "shingle") {
+    // rows of tabs, 0.14 m exposure, staggered, a little colour variation
+    for (let row = 0, y = 0; y < tile - 1e-6; row++, y += 0.125)
+      for (let x = row % 2 ? -0.125 : 0; x < tile; x += 0.25) {
+        g.fillStyle = fill(215 + Math.round(rnd() * 40));
+        g.fillRect(x * px, y * px, 0.25 * px - 2, 0.125 * px);
+        g.fillStyle = fill(175);
+        g.fillRect(x * px, (y + 0.125) * px - 3, 0.25 * px, 3);
+      }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / tile, 1 / tile);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/**
+ * UVs in metres for a triangle mesh: walls run along their face with v up;
+ * a sloped roof face runs along its eave with v down the slope; flat faces
+ * take plan x and z.
+ */
+function planarUV(g: THREE.BufferGeometry): void {
+  const pos = g.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  const [a, b, c, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i);
+    b.fromBufferAttribute(pos, i + 1);
+    c.fromBufferAttribute(pos, i + 2);
+    n.subVectors(c, b).cross(new THREE.Vector3().subVectors(a, b)).normalize();
+    const hl = Math.hypot(n.x, n.z);
+    for (const [k, p] of [a, b, c].entries()) {
+      let u: number, v: number;
+      if (hl < 0.1) [u, v] = [p.x, p.z];
+      else {
+        const [hx, hz] = [n.x / hl, n.z / hl];
+        u = -p.x * hz + p.z * hx;
+        v = Math.abs(n.y) < 0.1 ? p.y : -(p.x * hx + p.z * hz) / Math.max(Math.abs(n.y), 0.2);
+      }
+      uv[(i + k) * 2] = u;
+      uv[(i + k) * 2 + 1] = v;
+    }
+  }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
 }
 
 /**
@@ -238,6 +349,7 @@ function trisMesh(tris: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
   g.computeVertexNormals();
+  planarUV(g);
   return g;
 }
 
@@ -266,6 +378,7 @@ export function Model3D(p: Props) {
   const R = p.report;
   const model = useMemo(() => buildModel(R), [R]);
   const finish = useMemo(() => finishes(R), [R]);
+  const textures = useMemo(() => ({ wall: patternTexture(finish.wall), roof: patternTexture(finish.roof) }), [finish]);
   const [show, setShow] = useState<Show>("all");
   const [colour, setColour] = useState<Colour>("look");
   const [hover, setHover] = useState<{ part: Part; x: number; y: number } | null>(null);
@@ -440,9 +553,9 @@ export function Model3D(p: Props) {
     t.grid.position.y = -0.11;
     t.grid.raycast = () => {};
     t.scene.add(t.grid);
-    // sun from the south-west, shadows sized to the house
+    // shadows sized to the house
     const height = model.size[1];
-    t.sun.position.set(-span * 0.9, span * 1.4, span * 1.1);
+
     const c = t.sun.shadow.camera;
     [c.left, c.right, c.top, c.bottom] = [-span, span, span, -span];
     c.near = 0.1;
@@ -450,7 +563,22 @@ export function Model3D(p: Props) {
     c.updateProjectionMatrix();
     // camera: from the front-left, a person's view a little above the eaves
     t.controls.target.set(0, height / 2.6, 0);
-    t.camera.position.set(-span * 1.3, height * 0.8 + span * 0.45, span * 1.75);
+    // facing the side with the most windows and doors (the front door counts double, a garage door half: garages face the lane), turned 35° off it
+    let [fx, fz] = [0, 0];
+    for (const part of model.parts) {
+      if (part.kind !== "opening") continue;
+      const w = Math.hypot(part.b[0] - part.a[0], part.b[1] - part.a[1]) * (part.type === "door" ? 2 : part.type === "garage" ? 0.5 : 1);
+      fx -= part.inward[0] * w;
+      fz -= part.inward[1] * w;
+    }
+    const fl = Math.hypot(fx, fz);
+    const [dx, dz] = fl > 0.5 ? [fx / fl, fz / fl] : [-0.6, 0.8];
+    const turn = fl > 0.5 ? (35 * Math.PI) / 180 : 0;
+    const [cx, cz] = [dx * Math.cos(turn) - dz * Math.sin(turn), dx * Math.sin(turn) + dz * Math.cos(turn)];
+    t.camera.position.set(cx * span * 2.18, height * 0.8 + span * 0.45, cz * span * 2.18);
+    // sun from over the viewer's shoulder, so the front is lit and shadows fall to the side
+    const sa = -1.0;
+    t.sun.position.set((cx * Math.cos(sa) - cz * Math.sin(sa)) * span * 1.4, span * 1.4, (cx * Math.sin(sa) + cz * Math.cos(sa)) * span * 1.4);
     t.camera.near = span / 200;
     t.camera.far = span * 40;
     t.camera.updateProjectionMatrix();
@@ -519,6 +647,18 @@ export function Model3D(p: Props) {
       // everything not picked or charted fades, so the pick stands out
       const fade = p.pick ? !picked : pointing ? !charted : false;
       const m = mesh.material as THREE.MeshStandardMaterial;
+      // siding and shingles drawn on in the real look
+      const map = !lookMode
+        ? null
+        : (part.kind === "wall" && part.exterior) || part.kind === "gable"
+          ? textures.wall
+          : part.kind === "roof" && part.form !== "flat"
+            ? textures.roof
+            : null;
+      if (m.map !== map) {
+        m.map = map;
+        m.needsUpdate = true;
+      }
       m.color.copy(fade ? base.clone().lerp(col.paper, 0.65) : base);
       m.emissive.set(lit && !picked ? 0x222222 : 0x000000);
       // the roof goes see-through when something under it is picked or charted
@@ -535,7 +675,7 @@ export function Model3D(p: Props) {
         if (ch instanceof THREE.LineSegments) (ch.material as THREE.LineBasicMaterial).opacity = lookMode ? 0.12 : 0.5;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- visible() reads show/current
-  }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hover, element, p.floor, finish]);
+  }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hover, element, p.floor, finish, textures]);
 
   const hit = (e: React.PointerEvent): Part | null => {
     const t = three.current;

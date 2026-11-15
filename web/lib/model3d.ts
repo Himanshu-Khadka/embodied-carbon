@@ -371,12 +371,16 @@ export function buildModel(r: Report): Model {
     const form: RoofForm = rise <= 0 ? "flat" : rect && (said === "gable" || said === "shed") ? said : "hip";
     // the eaves drop below the wall top by the overhang's run, so the roof sits on the walls
     const eave = top.y - o * k;
-    const tris = roofTriangles(poly, eave, rise, form);
+    // a gable end as wide as the long side: the ridge runs across the short side
+    const span = r.roof?.gable_span_m;
+    const [lo, hi] = [Math.min(b.x1 - b.x0, b.z1 - b.z0), Math.max(b.x1 - b.x0, b.z1 - b.z0)];
+    const turn = form === "gable" && !!span && Math.abs(span - hi) < Math.abs(span - lo);
+    const tris = roofTriangles(poly, eave, rise, form, turn);
     const peak = (tris.length ? Math.max(...tris.filter((_, i) => i % 3 === 1)) : top.y + PARAPET_H) - top.y;
     const storey = parts.find((p) => p.plan === top!.plan && p.kind === "slab");
     parts.push({ kind: "roof", id: "roof", plan: top.plan, element: "roof", floor: "Roof", poly, y0: eave, rise, form, tris, peak });
-    if (form === "gable") {
-      const g = gableTriangles(box(top.poly), top.y, k);
+    if (form === "gable" || form === "shed") {
+      const g = gableTriangles(box(top.poly), top.y, k, form, turn);
       parts.push({ kind: "gable", id: "gable", plan: top.plan, storey: storey?.kind === "slab" ? storey.storey : "", element: "walls", floor: storey?.kind === "slab" ? storey.storey : "", tris: g.tris, area: g.area });
     }
     if (form === "flat") notes.push("No roof slope written on the drawings, so the roof is drawn flat with a low parapet.");
@@ -432,9 +436,9 @@ function levelHeight(r: Report, levels: { plan: number; storey: string }[], stor
  * gives hips and valleys that follow every corner of the outline.
  * Gable / shed: over the rectangle, rising across its short side.
  */
-export function roofTriangles(poly: Pt[], y0: number, rise: number, form: RoofForm): number[] {
+export function roofTriangles(poly: Pt[], y0: number, rise: number, form: RoofForm, turn = false): number[] {
   if (form === "flat" || rise <= 0) return parapet(poly, y0);
-  const top = roofSurface(poly, y0, rise, form);
+  const top = roofSurface(poly, y0, rise, form, turn);
   // a solid roof: the underside the build-up's depth lower, closed round the edges
   const under = top.map((v, i) => (i % 3 === 1 ? v - ROOF_T : v));
   return [...top, ...under, ...rimOf(top, ROOF_T)];
@@ -483,11 +487,11 @@ function rimOf(tris: number[], depth: number): number[] {
 }
 
 /** The roof's top surface. */
-export function roofSurface(poly: Pt[], y0: number, rise: number, form: RoofForm): number[] {
+export function roofSurface(poly: Pt[], y0: number, rise: number, form: RoofForm, turn = false): number[] {
   const k = rise / 12;
   const b = box(poly);
   if (form !== "hip") {
-    const alongX = b.x1 - b.x0 >= b.z1 - b.z0;
+    const alongX = b.x1 - b.x0 >= b.z1 - b.z0 !== turn;
     const [u0, u1, v0, v1] = alongX ? [b.x0, b.x1, b.z0, b.z1] : [b.z0, b.z1, b.x0, b.x1];
     const w = (u: number, yy: number, v: number) => (alongX ? [u, yy, v] : [v, yy, u]);
     const [a, bb, c, d] = [w(u0, y0, v0), w(u1, y0, v0), w(u1, y0, v1), w(u0, y0, v1)];
@@ -534,13 +538,31 @@ export function roofSurface(poly: Pt[], y0: number, rise: number, form: RoofForm
   return out;
 }
 
-/** Triangular gable-end walls of a gable roof, in the wall line, from the wall top to the roof. */
-export function gableTriangles(b: { x0: number; x1: number; z0: number; z1: number }, wallTop: number, k: number): { tris: number[]; area: number } {
-  const alongX = b.x1 - b.x0 >= b.z1 - b.z0;
+/**
+ * Wall infill between the wall top and a gable or shed roof, in the wall
+ * lines: the triangular gable ends, or for a shed the two sloping side walls
+ * and the tall wall on the high side. Without it the roof floats.
+ */
+export function gableTriangles(
+  b: { x0: number; x1: number; z0: number; z1: number },
+  wallTop: number,
+  k: number,
+  form: "gable" | "shed" = "gable",
+  turn = false,
+): { tris: number[]; area: number } {
+  const alongX = b.x1 - b.x0 >= b.z1 - b.z0 !== turn;
   const [u0, u1, v0, v1] = alongX ? [b.x0, b.x1, b.z0, b.z1] : [b.z0, b.z1, b.x0, b.x1];
   const w = (u: number, yy: number, v: number) => (alongX ? [u, yy, v] : [v, yy, u]);
-  const H = ((v1 - v0) / 2) * k;
   const tris: number[] = [];
+  if (form === "shed") {
+    // the roof is high over v0, low over v1 (see roofSurface)
+    const H = (v1 - v0) * k;
+    for (const u of [u0, u1]) tris.push(...w(u, wallTop, v0), ...w(u, wallTop, v1), ...w(u, wallTop + H, v0));
+    const [a, bb, c, d] = [w(u0, wallTop, v0), w(u1, wallTop, v0), w(u1, wallTop + H, v0), w(u0, wallTop + H, v0)];
+    tris.push(...a, ...bb, ...c, ...a, ...c, ...d);
+    return { tris, area: (v1 - v0) * H + (u1 - u0) * H };
+  }
+  const H = ((v1 - v0) / 2) * k;
   for (const u of [u0, u1]) tris.push(...w(u, wallTop, v0), ...w(u, wallTop, v1), ...w(u, wallTop + H, (v0 + v1) / 2));
   return { tris, area: (v1 - v0) * H };
 }
