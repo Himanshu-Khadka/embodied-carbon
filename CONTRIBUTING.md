@@ -29,7 +29,7 @@ npm test
 - **Numbers are traced.** A new quantity carries its sheet, page and method; a new factor carries its EPD,
   module, region and expiry in `data/factors/`.
 - **Engine changes that move results** bump `VERSION` in `src/embodied_carbon/report.py` (it keys the cache).
-- **Database changes** are new numbered files in `web/db/migrations/`. Never edit a migration that has shipped.
+- **Database changes** are new numbered entries at the end of `web/db/migrations.mjs`. Never edit a migration that has shipped.
 - **UI** follows `web/DESIGN.md`: report style, little text, no gradients or emoji, desktop only.
 
 ## Commits

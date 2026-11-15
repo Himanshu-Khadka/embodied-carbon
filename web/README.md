@@ -50,7 +50,7 @@ Saved projects: every report a signed-in user gets is stored (gzipped engine JSO
 start page, so it opens again without re-reading the PDF. Edits and swaps are not saved yet. The free
 plan keeps the newest 100 (`lib/plans.ts`).
 
-Schema changes are numbered files in `db/migrations/`; the server applies new ones when it starts.
+Schema changes are numbered entries in `db/migrations.mjs`; the server applies new ones when it starts.
 
 Local database: `docker run -d -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=carbon -p 3306:3306 mysql:8.4`,
 then `DATABASE_URL=mysql://root:pw@127.0.0.1:3306/carbon npm run dev`. Database tests run when

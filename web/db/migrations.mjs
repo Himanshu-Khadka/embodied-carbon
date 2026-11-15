@@ -1,3 +1,11 @@
+// Database schema changes, oldest first. Each runs once and is recorded in schema_migrations.
+// Shipped entries are never edited; a change is a new entry at the end.
+// They live in code, not .sql files, so they are inside the built server wherever the host runs it.
+
+export const MIGRATIONS = [
+  {
+    version: "001_accounts",
+    sql: `
 -- Accounts, sign-in sessions, one-time email links and rate-limit counters.
 -- Works on MySQL 8 and MariaDB 10.6+ (Hostinger).
 
@@ -48,3 +56,49 @@ CREATE TABLE rate_events (
   at DATETIME(3) NOT NULL,
   KEY rate_events_bucket (bucket, at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+`,
+  },
+  {
+    version: "002_settings_and_keys",
+    sql: `
+-- Per-user defaults (JSON text, checked in code) and API keys stored in the database.
+
+ALTER TABLE users ADD COLUMN prefs TEXT NULL;
+
+-- A key is shown once. Only its SHA-256 is kept, plus the first characters to tell keys apart.
+CREATE TABLE api_keys (
+  id CHAR(12) NOT NULL PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  key_hash CHAR(64) NOT NULL,
+  shown_prefix VARCHAR(20) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_used_at DATETIME NULL,
+  revoked_at DATETIME NULL,
+  UNIQUE KEY api_keys_hash (key_hash),
+  KEY api_keys_user (user_id),
+  CONSTRAINT api_keys_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+`,
+  },
+  {
+    version: "003_projects",
+    sql: `
+-- Saved reports, one row per drawing set read. The engine's JSON is stored gzipped.
+
+CREATE TABLE projects (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  total_kg DOUBLE NULL,
+  engine_version INT NULL,
+  report LONGBLOB NOT NULL,
+  report_bytes INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY projects_user (user_id, created_at),
+  CONSTRAINT projects_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+`,
+  },
+];
