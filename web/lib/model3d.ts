@@ -11,12 +11,13 @@
 // - The roof covers the top floor's real outline plus the read overhang, at
 //   the read slope: a hip roof that follows every corner of the plan, a gable
 //   or shed when the drawings say so and the floor is a rectangle.
-// Not drawn: window and door openings (the takeoff counts them but doesn't
-// place them), gable-end wall infill above the eaves.
+// - Interior walls are joined up for the picture (lib/tidywalls.ts): run on
+//   to the wall they meet, doorways get a header, loose bits are left out.
 
 import { elementOf } from "./elements";
 import { floorOf } from "./floors";
-import type { Plan, Report } from "./types";
+import { type LooseWall, tidyWalls } from "./tidywalls";
+import type { Plan, PlanWall, Report } from "./types";
 import { floorName, groupKey } from "./walls";
 
 export type Pt = [number, number]; // x, z in metres (z = down the plan image)
@@ -68,6 +69,7 @@ const MIN_STOREY = 0.5; // a "storey" lower than this sits inside the roof
 const GRID = 0.2; // roof surface mesh, m
 const ROOF_T = 0.2; // roof build-up seen at the fascia, m
 const PARAPET_H = 0.3; // flat roofs: low parapet round the edge
+const DOOR_H = 2.03; // interior doorway (6'8" door)
 
 const ORDER = ["Foundation", "Basement", "Main", "Second", "Third", "Fourth", "Fifth"];
 
@@ -290,14 +292,10 @@ export function buildModel(r: Report): Model {
 
     if (h > 0) {
       const cw = signedArea(poly) > 0;
-      for (const w of plan.walls ?? []) {
-        const a = at([w.line[0], w.line[1]]);
-        const b2 = at([w.line[2], w.line[3]]);
-        const len = Math.hypot(b2[0] - a[0], b2[1] - a[1]);
-        if (len < 0.05) continue;
-        const [ux, uz] = [(b2[0] - a[0]) / len, (b2[1] - a[1]) / len];
-        // the outline is the outside face; inside of a clockwise (on screen) outline is right of travel
-        const inward: Pt = cw ? [-uz, ux] : [uz, -ux];
+      const loose: LooseWall[] = [];
+      const byId = new Map<string, PlanWall>();
+      const outside: Pt[][] = []; // outline sides that have a measured wall
+      const wall = (w: PlanWall, a: Pt, b2: Pt, t: number, inward: Pt, holes: Hole[]): void => {
         const exterior = w.kind === "exterior";
         parts.push({
           kind: "wall",
@@ -312,11 +310,44 @@ export function buildModel(r: Report): Model {
           b: b2,
           y0: y,
           h,
-          t: exterior ? EXT_T : w.thickness_mm ? Math.min(Math.max(w.thickness_mm / 1000, 0.08), 0.4) : INT_T,
-          inward: exterior ? inward : [0, 0],
-          holes: [],
+          t,
+          inward,
+          holes,
+        });
+      };
+      for (const w of plan.walls ?? []) {
+        const a = at([w.line[0], w.line[1]]);
+        const b2 = at([w.line[2], w.line[3]]);
+        const len = Math.hypot(b2[0] - a[0], b2[1] - a[1]);
+        if (len < 0.05) continue;
+        if (w.kind !== "exterior") {
+          const t = w.thickness_mm ? Math.min(Math.max(w.thickness_mm / 1000, 0.08), 0.4) : INT_T;
+          loose.push({ id: w.id, a, b: b2, t });
+          byId.set(w.id, w);
+          continue;
+        }
+        outside.push([a, b2]);
+        wall(w, a, b2, EXT_T, inwardOf(a, b2, cw), []);
+      }
+      // outline sides too short for the takeoff to list (jogs, corner returns): drawn so the shell has no slots
+      if (outside.length) {
+        const host = (plan.walls ?? []).find((w) => w.kind === "exterior")!;
+        poly.forEach((a, i) => {
+          const b2 = poly[(i + 1) % poly.length];
+          if (Math.hypot(b2[0] - a[0], b2[1] - a[1]) < 0.01) return;
+          const near = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.03;
+          if (outside.some(([p, q]) => (near(p, a) && near(q, b2)) || (near(p, b2) && near(q, a)))) return;
+          wall({ ...host, id: `${k}-side${i}` }, a, b2, EXT_T, inwardOf(a, b2, cw), []);
         });
       }
+      // interior walls joined up at doors, corners and the outside wall (see tidywalls.ts)
+      const tidy = tidyWalls(loose, poly, EXT_T);
+      for (const tw of tidy.walls) {
+        const doorTop = Math.min(DOOR_H, h - 0.25);
+        const holes = doorTop > 0.5 ? tw.doors.map((d) => ({ u0: d.u0, u1: d.u1, v0: 0, v1: doorTop })) : [];
+        wall({ ...byId.get(tw.id)!, id: tw.id }, tw.a, tw.b, tw.t, [0, 0], holes);
+      }
+      for (const fw of tidy.free) wall(byId.get(fw.id)!, fw.a, fw.b, fw.t, [0, 0], []);
       // windows and doors found on the plan go into the outside wall they sit in
       const ext = parts.filter((p): p is Extract<Part, { kind: "wall" }> => p.kind === "wall" && p.plan === k && p.exterior);
       (plan.openings ?? []).forEach((o, n) => {
@@ -412,6 +443,13 @@ export function buildModel(r: Report): Model {
 }
 
 const fmtRise = (x: number) => (Math.round(x * 10) / 10).toString();
+
+/** The outline is the outside face; inside of a clockwise (on screen) outline is right of travel. */
+function inwardOf(a: Pt, b: Pt, cw: boolean): Pt {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [ux, uz] = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  return cw ? [-uz, ux] : [uz, -ux];
+}
 
 const wallLen = (w: { a: Pt; b: Pt }) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
 
