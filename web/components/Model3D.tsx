@@ -6,7 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { ELEMENTS, elementColor } from "@/lib/elements";
 import { fmt } from "@/lib/format";
-import { buildModel, elementKg, type Part, partIs, signedArea } from "@/lib/model3d";
+import { buildModel, elementKg, type Part, partIs, type Sheet, signedArea } from "@/lib/model3d";
 import type { Report } from "@/lib/types";
 import { floorName, groupLength, type WallEdits, wallGroups } from "@/lib/walls";
 import type { DrawingPick } from "./DrawingPanel";
@@ -353,6 +353,32 @@ function trisMesh(tris: number[]): THREE.BufferGeometry {
   return g;
 }
 
+/** The plan image on a floor's top face, clipped to the floor outline. */
+function sheetMesh(sheet: Sheet, poly: [number, number][], y: number): THREE.Mesh {
+  const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ShapeGeometry(shape);
+  g.rotateX(-Math.PI / 2); // shape y = -z: lies flat, x and z as on the plan
+  g.translate(0, y + 0.004, 0);
+  const pos = g.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[2 * i] = (pos.getX(i) - sheet.x0) / sheet.w;
+    uv[2 * i + 1] = 1 - (pos.getZ(i) - sheet.z0) / sheet.h;
+  }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  const tex = new THREE.TextureLoader().load(sheet.image);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const m = new THREE.Mesh(
+    g,
+    new THREE.MeshStandardMaterial({ map: tex, transparent: true, opacity: 0.92, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 }),
+  );
+  m.raycast = () => {}; // clicks go to the floor itself
+  m.receiveShadow = true;
+  m.userData = { role: "sheet" };
+  return m;
+}
+
 function slabMesh(poly: [number, number][], y0: number, t: number): THREE.BufferGeometry {
   // shape y = -z, extruded along +z, then turned so the extrusion points up
   const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
@@ -532,6 +558,9 @@ export function Model3D(p: Props) {
         extra = all.slice(1);
         for (const x of extra) t.group.add(x);
       }
+      // the floor plan drawing on its floor, inside the outline: walls stand on their own lines
+      const sheet = part.kind === "slab" ? model.sheets.find((x) => x.slab === part.id) : undefined;
+      if (sheet && part.kind === "slab") mesh.add(sheetMesh(sheet, part.poly, part.y0 + part.t));
       mesh.name = info.get(part.id)?.title ?? part.id;
       mesh.userData = { ...mesh.userData, id: part.id };
       for (const m of [mesh, ...extra]) {
@@ -671,8 +700,10 @@ export function Model3D(p: Props) {
         xm.opacity = fade ? 0.35 : x.userData.role === "glass" ? 0.9 : 1;
       }
       // outlines: soft in the real look, drawn in the diagrams
-      for (const ch of mesh.children)
+      for (const ch of mesh.children) {
         if (ch instanceof THREE.LineSegments) (ch.material as THREE.LineBasicMaterial).opacity = lookMode ? 0.12 : 0.5;
+        else if (ch.userData.role === "sheet") ((ch as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = fade ? 0.3 : 0.92;
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- visible() reads show/current
   }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hover, element, p.floor, finish, textures]);
