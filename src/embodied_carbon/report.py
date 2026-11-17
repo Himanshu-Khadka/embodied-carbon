@@ -17,6 +17,7 @@ import pymupdf
 from embodied_carbon.envelope import envelope_takeoff
 from embodied_carbon.floors import split_by_floor, storey_name
 from embodied_carbon.fonts import readable
+from embodied_carbon.model_walls import drawn_walls
 from embodied_carbon.piles import SIZES
 from embodied_carbon.ranges import carbon_range
 from embodied_carbon.scans import scan_info, vectorize
@@ -25,7 +26,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 22  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 23  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -70,9 +71,7 @@ def plan_walls(outline_pt, perimeter_m, wall_type, pieces_pt, mm_per_pt):
     walls = []
     if length_pt:
         for a, b, metres in outline_edges(outline_pt, perimeter_m / length_pt):
-            walls.append(
-                {"kind": "exterior", "type": wall_type, "pt": [a, b], "length_m": metres}
-            )
+            walls.append({"kind": "exterior", "type": wall_type, "pt": [a, b], "length_m": metres})
     for horizontal, c, a0, a1, gap, kind in pieces_pt or []:
         if (a1 - a0) * mm_per_pt < 250:
             continue  # stubs and line joins: counted, too small to click
@@ -89,16 +88,14 @@ def plan_walls(outline_pt, perimeter_m, wall_type, pieces_pt, mm_per_pt):
     return walls
 
 
-def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=()):
+def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=(), drawn=()):
     """PNG of the plan around the building, plus the outline, interior
     wall faces and each measured wall in that image's pixels."""
     page = doc[page_index]
     xs = [x for x, _ in outline_pt]
     ys = [y for _, y in outline_pt]
     margin = 0.08 * max(max(xs) - min(xs), max(ys) - min(ys))
-    clip = pymupdf.Rect(
-        min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin
-    )
+    clip = pymupdf.Rect(min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin)
     # Drawing coordinates are in the unrotated page space; map them the way
     # the page is shown. The clip is given in shown space too.
     m = page.rotation_matrix
@@ -120,8 +117,7 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=()):
             else:
                 faces.append(px(c, a0) + px(c, a1))
     return {
-        "image": "data:image/png;base64,"
-        + base64.b64encode(pix.tobytes("png")).decode(),
+        "image": "data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode(),
         "width": pix.width,
         "height": pix.height,
         # where the image sits on the page: page pt = px / zoom + origin. The 3D
@@ -135,10 +131,16 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=()):
             | {"id": f"{page_index}-{i}", "line": px(*w["pt"][0]) + px(*w["pt"][1])}
             for i, w in enumerate(walls)
         ],
+        # interior walls as drawn, for the 3D model only (model_walls.py):
+        # [x0, y0, x1, y1, thickness mm] in image pixels
+        "model_walls": [
+            [min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]), t]
+            for x0, y0, x1, y1, t in drawn
+            for a, b in [(px(x0, y0), px(x1, y1))]
+        ],
         # windows and doors found in the outside walls (3D model)
         "openings": [
-            {k: v for k, v in o.items() if k != "pt"} | {"line": px(*o["pt"][0]) + px(*o["pt"][1])}
-            for o in openings
+            {k: v for k, v in o.items() if k != "pt"} | {"line": px(*o["pt"][0]) + px(*o["pt"][1])} for o in openings
         ],
     }
 
@@ -173,9 +175,7 @@ def build_report(pdf_path, engine="hybrid"):
         row["by"] = "ai" if "by API" in (row.get("note") or "") else "rules"
     categories = {}
     for row in r["boq"]:
-        categories[row["category"]] = (
-            categories.get(row["category"], 0.0) + row["kgco2e"]
-        )
+        categories[row["category"]] = categories.get(row["category"], 0.0) + row["kgco2e"]
 
     doc = pymupdf.open(pdf_path)
     storeys = r["walls"]["storeys"] if r["walls"] else []
@@ -194,7 +194,13 @@ def build_report(pdf_path, engine="hybrid"):
             p.get("mm_per_pt", 0.0),
         )
         view = plan_view(
-            doc, s["page_index"], s["outline_pt"], p.get("faces_pt", {}), walls, s.get("openings_pt", [])
+            doc,
+            s["page_index"],
+            s["outline_pt"],
+            p.get("faces_pt", {}),
+            walls,
+            s.get("openings_pt", []),
+            drawn_walls(doc[s["page_index"]], s["outline_pt"], s["perimeter_m"]),
         )
         plans.append(
             view
@@ -214,11 +220,7 @@ def build_report(pdf_path, engine="hybrid"):
         )
     doc.close()
 
-    not_counted = [
-        f"{line['assembly']} {line['layer']}"
-        for line in r["lines"]
-        if not line["material"]
-    ]
+    not_counted = [f"{line['assembly']} {line['layer']}" for line in r["lines"] if not line["material"]]
     assumed = sum(row["kgco2e"] for row in r["boq"] if row["status"] == "assumed")
     scan = scan_info(pdf_path)
     scanned = [i + 1 for i in scan["pages"]]
@@ -276,9 +278,7 @@ def build_report(pdf_path, engine="hybrid"):
         if r["walls"]
         else "read from drawing text",  # default; the app lets the user change it
         "sheets": [
-            {"sheet_no": x["sheet_no"], "title": x["title"], "page": x["page"]}
-            for x in r["sheets"]
-            if x["sheet_no"]
+            {"sheet_no": x["sheet_no"], "title": x["title"], "page": x["page"]} for x in r["sheets"] if x["sheet_no"]
         ],
         "categories": dict(sorted(categories.items(), key=lambda kv: -kv[1])),
         "boq": boq,
@@ -297,8 +297,7 @@ def build_report(pdf_path, engine="hybrid"):
         gaps.append(
             {
                 "step": "stages",
-                "lost": "stages after A1-A3 for "
-                + ", ".join(data["stages"]["not_estimated"]),
+                "lost": "stages after A1-A3 for " + ", ".join(data["stages"]["not_estimated"]),
                 "reason": "no mass or service life on file for these rows",
                 "action": "A1-A3 counted, A4-C4 left out for them",
             }

@@ -56,8 +56,20 @@ export function roofForm(slope?: string | null): Exclude<RoofForm, "flat"> | und
   return undefined;
 }
 
+/** A floor plan sheet laid on its floor, so the model can be checked against the drawing. */
+export interface Sheet {
+  plan: number;
+  slab: string; // id of the slab it lies on
+  image: string; // the plan image (data URL)
+  x0: number; // where the image's top-left corner lands, m
+  z0: number;
+  w: number; // image size, m
+  h: number;
+}
+
 export interface Model {
   parts: Part[];
+  sheets: Sheet[];
   size: [number, number, number]; // x, y, z extent in metres
   notes: string[];
 }
@@ -228,9 +240,10 @@ export function placeOn(raw: Pt[], lower: Pt[], page: Pt | null): { offset: Pt; 
 
 export function buildModel(r: Report): Model {
   const parts: Part[] = [];
+  const sheets: Sheet[] = [];
   const notes: string[] = [];
   const levels = stack(r);
-  if (!levels.length) return { parts, size: [0, 0, 0], notes: ["No floor plan was measured, so there is nothing to build."] };
+  if (!levels.length) return { parts, sheets: [], size: [0, 0, 0], notes: ["No floor plan was measured, so there is nothing to build."] };
 
   let y = 0;
   let lastStorey = "";
@@ -278,6 +291,8 @@ export function buildModel(r: Report): Model {
     const h = plan.height_m >= MIN_STOREY ? plan.height_m : 0;
     const ground = storey === levels[0].storey;
 
+    if (plan.image && plan.width && plan.height)
+      sheets.push({ plan: k, slab: `slab-${k}`, image: plan.image, x0: offset[0], z0: offset[1], w: plan.width * m, h: plan.height * m });
     parts.push({
       kind: "slab",
       id: `slab-${k}`,
@@ -315,12 +330,20 @@ export function buildModel(r: Report): Model {
           holes,
         });
       };
+      // interior walls read off the drawing as a person reads it (engine model_walls.py);
+      // each takes the wall type of the nearest measured wall, so a click shows its carbon
+      const drawn = drawnWalls(plan, k, at);
+      for (const w of drawn) {
+        loose.push(w.loose);
+        byId.set(w.wall.id, w.wall);
+      }
       for (const w of plan.walls ?? []) {
         const a = at([w.line[0], w.line[1]]);
         const b2 = at([w.line[2], w.line[3]]);
         const len = Math.hypot(b2[0] - a[0], b2[1] - a[1]);
         if (len < 0.05) continue;
         if (w.kind !== "exterior") {
+          if (drawn.length) continue; // the walls as drawn stand in for the measured pieces
           const t = w.thickness_mm ? Math.min(Math.max(w.thickness_mm / 1000, 0.08), 0.4) : INT_T;
           loose.push({ id: w.id, a, b: b2, t });
           byId.set(w.id, w);
@@ -439,10 +462,43 @@ export function buildModel(r: Report): Model {
     Math.max(...ys, 0) - Math.min(...flat.map((p) => p.y0)),
     Math.max(...zs) - Math.min(...zs),
   ];
-  return { parts, size, notes };
+  return { parts, sheets, size, notes };
 }
 
 const fmtRise = (x: number) => (Math.round(x * 10) / 10).toString();
+
+/** The plan's walls as drawn, in model metres, typed after the nearest measured interior wall. */
+function drawnWalls(plan: Plan, k: number, at: (p: Pt) => Pt): { loose: LooseWall; wall: PlanWall }[] {
+  const measured = (plan.walls ?? []).filter((w) => w.kind === "interior");
+  const typeOf = (x: number, z: number) => {
+    let best: PlanWall | undefined;
+    let dist = Infinity;
+    for (const w of measured) {
+      const [x0, z0, x1, z1] = w.line;
+      const L = Math.hypot(x1 - x0, z1 - z0) || 1;
+      const t = Math.max(0, Math.min(1, ((x - x0) * (x1 - x0) + (z - z0) * (z1 - z0)) / (L * L)));
+      const d = Math.hypot(x - x0 - t * (x1 - x0), z - z0 - t * (z1 - z0));
+      if (d < dist) [best, dist] = [w, d];
+    }
+    return best?.type ?? null;
+  };
+  return (plan.model_walls ?? []).map(([x0, z0, x1, z1, mm], i) => {
+    // the strip's centre line along its long side
+    const along = x1 - x0 >= z1 - z0;
+    const line: [number, number, number, number] = along ? [x0, (z0 + z1) / 2, x1, (z0 + z1) / 2] : [(x0 + x1) / 2, z0, (x0 + x1) / 2, z1];
+    const a = at([line[0], line[1]]);
+    const b = at([line[2], line[3]]);
+    const wall: PlanWall = {
+      id: `${k}-drawn${i}`,
+      kind: "interior",
+      type: typeOf((x0 + x1) / 2, (z0 + z1) / 2),
+      line,
+      length_m: Math.hypot(b[0] - a[0], b[1] - a[1]),
+      thickness_mm: mm,
+    };
+    return { loose: { id: wall.id, a, b, t: Math.min(Math.max(mm / 1000, 0.08), 0.4) }, wall };
+  });
+}
 
 /** The outline is the outside face; inside of a clockwise (on screen) outline is right of travel. */
 function inwardOf(a: Pt, b: Pt, cw: boolean): Pt {

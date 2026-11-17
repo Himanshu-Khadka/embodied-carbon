@@ -122,6 +122,7 @@ export interface PlanWall {
 
 export interface Plan {
   image: string;
+  model_walls?: [number, number, number, number, number][]; // interior walls as drawn, image px + thickness mm (3D only, engine 23 on)
   walls?: PlanWall[]; // engine version 18 on
   interior_by_type_m?: Record<string, number>;
   page?: number; // 1-based PDF page
