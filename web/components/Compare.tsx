@@ -87,7 +87,7 @@ export interface Meta {
   created_at?: string;
 }
 
-const day = (d?: string) => (d ? new Date(d).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" }) : "");
+const day = (d?: string) => (d ? new Date(d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
 
 interface Props {
   a: Report;
@@ -180,7 +180,7 @@ export function Compare({ a: RA, b: RB, meta, onOpen }: Props) {
             {(A.homes > 1 || B.homes > 1) && (
               <tr>
                 <td>
-                  <span className="tip" data-tip="Dwellings read from each set's file name. Open a project to enter a different count.">
+                  <span tabIndex={0} className="tip" data-tip="Dwellings read from each set's file name. Open a project to enter a different count.">
                     Per dwelling (kgCO₂e)
                   </span>
                 </td>

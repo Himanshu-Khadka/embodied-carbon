@@ -213,18 +213,18 @@ export function MaterialList({ onResult, onBack }: { onResult: (res: Response) =
               <th className="r">Quantity</th>
               <th>Unit</th>
               <th className="r">
-                <span className="tip tip-below" data-tip="For boards, slabs or insulation given by area.">
+                <span tabIndex={0} className="tip tip-below" data-tip="For boards, slabs or insulation given by area.">
                   Thick, mm
                 </span>
               </th>
               <th className="r">
-                <span className="tip tip-below" data-tip="Imperial R-value, for insulation given by area.">
+                <span tabIndex={0} className="tip tip-below" data-tip="Imperial R-value, for insulation given by area.">
                   R
                 </span>
               </th>
               <th>Group</th>
               <th>
-                <span className="tip tip-below" data-tip="Kept in a renovation or addition: listed apart, not counted in the total.">
+                <span tabIndex={0} className="tip tip-below" data-tip="Kept in a renovation or addition: listed apart, not counted in the total.">
                   Existing
                 </span>
               </th>

@@ -13,7 +13,11 @@ appear there; loading shows the steps and the report's outline.
 **Flow:** sign in (one centred card) → Reports (upload panel, then saved projects; first visit shows what the report gives)
 → loading steps → report. The app bar is the same on every signed-in page: Reports, API, then name, Settings, Sign out.
 Settings is one sheet with a section list on the left and one topic per row.
-**Palette:** tokens in `app/globals.css`, light only. Desktop only.
+**Palette:** tokens in `app/globals.css`, light only.
+**Screen sizes:** built for a desktop, usable on a tablet and a phone. Under 1400 px the drawings open as a drawer over the report;
+under 1200 px the app bar wraps; under 900 px the sheet loses its side margins and each table scrolls sideways in its own section.
+**Keeping your place:** the open project or sample is in the address (`/?project=7`), so refresh, Back and a shared link land on it.
+Edits to a saved project are kept on the device; "Start over from the drawings" clears them. Deleting a project asks first.
 **Chart colours:** building elements use a warm ramp (`--el-1..6`, as the CMHC embodied carbon donut does);
 material families use a blue ramp (`--mat-1..7`). Identity is never colour alone: every slice has a legend
 row with label and %, and the materials table names both.
@@ -34,6 +38,7 @@ row with label and %, and the materials table names both.
 - Compare: tick two saved projects, Compare. One sheet: headline, by element and by material (pale bar A, full bar B), city limits. Lower carbon is green, higher red. Saved readings only, no edits.
 - Excel workbook (finish bar and materials toolbar): Summary with limits and sources, Contribution, Materials, Alternatives, Assumptions.
 - Material list (no drawing set): linked under the upload panel. Templates turn a few dimensions into rows that say how they were counted; rows that can't be counted go to the amber "Not counted" line with what to enter. The report is the normal report with the user's groups in place of building elements; floors, piles, sheets and dwellings are hidden; existing rows sit under "Kept, not counted".
+- Source links: every cited page in a row's trail has "Show page N" (the page replaces the plan in the drawings panel, click or "Zoom in" to read it) and "Open in PDF" (the kept file in a new tab, at that page). No link is shown when the PDF is not on file.
 - Drawing labels show in sentence case; the exact label stays in the row's source trail ("As drawn").
 
 ## Taste gate log
@@ -44,5 +49,6 @@ row with label and %, and the materials table names both.
 | 2026-11-13 | Drawing panel on ON Sixplex | Plan picture was cropped wrong on rotated sheets (outline ran off the image); 0.1 m wall stubs cluttered the plan; "+0%" product option read as a change | Clip in shown space; stubs under 250 mm not drawn (still counted); "same carbon" label |
 | 2026-11-14 | Screw pile types | Pipe select clipped to "219." in a 56 px cell; assumed sizes shown by colour only | Select sized to its text; a Sizes column names what is assumed |
 | 2026-11-14 | City limits, compare, per dwelling | Five headline figures wrapped one onto its own row; per-dwelling sub-line wrapped; same-named projects gave "X and X"; "−4 −0%" diffs; ticked rows went bold | Per dwelling under Intensity; "X, two readings"; % hidden under 0.5; no bold on ticked rows |
+| 2026-12-07 | Start, report, drawings, 3D at 1440 / 1024 / 768 / 390 px | slop_scan 4 blockers: 3 false (inputs swap the outline for a green border and halo), 1 real (quantity field focus was a grey underline). Manual: under 1400 px the drawings panel crushed the report to a strip; app bar ran off the screen under 1200 px; hidden hover tips widened the page; tips could not be reached by keyboard; 3D canvas had no keyboard control or label; source list ran sheets together | Drawer under 1400 px, wrapping app bar, sheet and tables reflow, tips laid out only when shown and focusable, quantity focus in brand green, 3D keys and Reset view, one source per line |
 | 2026-10-29 | Report redo | User: "AI slop, too much text". Card dashboard, long copy, custom bar chart | Rebuilt as CMHC-style report sheet: facts table, two linked donuts, plain tables, copy cut to labels |
 | 2026-11-14 | Every screen, design pass | Brand green unused (orange accent); app bar floated and misaligned with the drawings panel; buttons and inputs differed per page; headline facts wrapped units onto new lines; donut legends collided with %; settings one long column; saved projects under marketing copy; no empty state | IBM Plex, green brand, shared app bar and controls, headline figure row, legends sized, settings sections, projects list with empty state |

@@ -60,7 +60,7 @@ export function StagesTable({ stages, lines, area, on, onToggle }: Props) {
               </td>
               <td className="code">{s.id.replace("-", "–")}</td>
               <td>
-                <span className="tip" data-tip={stageTip(stages, s.id)}>
+                <span tabIndex={0} className="tip" data-tip={stageTip(stages, s.id)}>
                   {s.label}
                 </span>
                 {s.id !== "A1-A3" && <span className="muted"> · default rates</span>}

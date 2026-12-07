@@ -171,6 +171,8 @@ export interface Report {
   not_counted: string[];
   plans: Plan[];
   cached?: boolean;
+  project_id?: string | null; // set when the report is a saved project
+  drawing?: string; // where the kept PDF can be opened (app/api/source); missing when it is not on file
   engine?: Engine;
   floors?: string[]; // storey order for the floor slider
   ai_reason?: string; // why AI was or wasn't asked, one line

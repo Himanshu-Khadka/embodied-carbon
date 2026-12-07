@@ -101,4 +101,13 @@ CREATE TABLE projects (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 `,
   },
+  {
+    version: "004_kept_drawings",
+    sql: `
+-- SHA-256 of the PDF a project was read from. The engine keeps the file under that name;
+-- it is deleted when no project points at it any more.
+
+ALTER TABLE projects ADD COLUMN pdf_sha CHAR(64) NULL, ADD KEY projects_pdf (pdf_sha);
+`,
+  },
 ];

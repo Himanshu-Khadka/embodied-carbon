@@ -34,7 +34,7 @@ export function TargetsTable({ results, jurisdiction }: Props) {
             return (
               <tr key={t.id} className={local.length && !local.includes(r) ? "off" : ""}>
                 <td>
-                  <span className="tip" data-tip={[`Floor area: ${t.area}.`, t.note].filter(Boolean).join(" ")}>
+                  <span tabIndex={0} className="tip" data-tip={[`Floor area: ${t.area}.`, t.note].filter(Boolean).join(" ")}>
                     <b>{t.place}</b>
                     <span className="muted small block">{t.name}</span>
                   </span>

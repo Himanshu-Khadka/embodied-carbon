@@ -16,7 +16,7 @@ const STEPS: [number, string][] = [
   [48, "Building the report"],
 ];
 
-export function Loading({ stage }: { stage: Stage }) {
+export function Loading({ stage, onCancel }: { stage: Stage; onCancel?: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -53,6 +53,13 @@ export function Loading({ stage }: { stage: Stage }) {
         ))}
       </ol>
       {secs > 75 && <p className="muted small">Large sets take a few minutes. Keep this tab open.</p>}
+      {onCancel && (
+        <p className="load-cancel">
+          <button className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+        </p>
+      )}
 
       {/* the report's shape, so the page doesn't jump when it lands */}
       <div className="ghost" aria-hidden>

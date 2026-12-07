@@ -3,6 +3,7 @@ import { crossSite } from "@/lib/security";
 import { authMode, userFromRequest } from "@/lib/session";
 import { getPrefs } from "@/lib/accounts";
 import { log } from "@/lib/log";
+import { dropUnused, isSha, sweepDrawings } from "@/lib/drawings";
 import { saveProject } from "@/lib/projects";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,8 @@ export async function POST(req: Request) {
   // the account's default pile length fills only sizes the drawings leave out (engine: ranges.apply_profile)
   const prefs = authMode() === "accounts" ? await getPrefs(user.id) : {};
   if (prefs.pile_length_m) params.set("profile", JSON.stringify({ name: "account default", pile_length_m: prefs.pile_length_m }));
+  // with accounts the engine keeps the PDF, so the saved report can open the page a number came from
+  if (authMode() === "accounts") params.set("keep", "1");
   const query = params.size ? `?${params}` : "";
   const body = new FormData();
   body.append("file", file, file.name);
@@ -45,9 +48,17 @@ export async function POST(req: Request) {
   const report = await res.json();
   let projectId: string | null = null;
   try {
-    projectId = await saveProject(user, report);
+    // the reader pressed Cancel or closed the tab while the engine worked: keep nothing
+    if (!req.signal.aborted) projectId = await saveProject(user, report);
   } catch (e) {
     log.error("project not saved", { user: user.id, error: e }); // the user still gets the result
   }
-  return Response.json({ ...report, project_id: projectId });
+  try {
+    if (!projectId) await dropUnused([report.file_sha]); // not saved: nothing may point at the PDF
+    await sweepDrawings();
+  } catch (e) {
+    log.error("kept drawings not tidied", { user: user.id, error: e }); // the next read sweeps again
+  }
+  const drawing = projectId && isSha(report.file_sha) ? `/api/source/project/${projectId}` : undefined;
+  return Response.json({ ...report, project_id: projectId, drawing });
 }

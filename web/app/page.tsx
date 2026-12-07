@@ -1,9 +1,12 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Results } from "@/components/Results";
 import { Loading } from "@/components/Loading";
 import { type SavedProject, type Stage, Start } from "@/components/Start";
+import { type Place, placeOf, urlOf } from "@/lib/place";
+import { pdfAt } from "@/lib/source";
 import type { Report } from "@/lib/types";
 import { uploadPdf } from "@/lib/upload";
 import { TopBar } from "@/components/TopBar";
@@ -24,6 +27,20 @@ export default function Home() {
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [compare, setCompare] = useState<{ ids: [string, string]; a: Report; b: Report } | null>(null);
   const [listing, setListing] = useState(false); // the material list page (no drawing set)
+  // The open project or sample is in the address, so refresh, Back and a shared link land on it.
+  const at = useSearchParams().toString();
+  const shown = useRef<Place>({}); // what the screen shows now
+  const loading = useRef<AbortController | null>(null); // the read in progress, so Cancel can stop it
+  const go = (place: Place) => {
+    shown.current = place;
+    if (urlOf(place) !== window.location.pathname + window.location.search) window.history.pushState(null, "", urlOf(place));
+  };
+  const begin = () => {
+    loading.current?.abort();
+    loading.current = new AbortController();
+    return loading.current.signal;
+  };
+  const stopped = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
   const loadProjects = () =>
     fetch("/api/projects")
       .then((r) => (r.ok ? r.json() : { projects: [] }))
@@ -49,9 +66,14 @@ export default function Home() {
       .catch(() => setSamples([]));
   }, []);
 
-  async function finish(res: Response) {
-    const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
-    if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
+  async function finish(res: Response, place: Place = {}) {
+    const data = await res.json().catch((e) => {
+      if (stopped(e)) throw e; // cancelled while the report was still arriving
+      return { detail: `The server answered ${res.status}.` };
+    });
+    // a cut-off or odd answer is an error to show, never a report to draw
+    if (!res.ok || !Array.isArray(data.boq)) throw new Error(data.detail || `The server answered ${res.status}.`);
+    go(data.project_id ? { project: String(data.project_id) } : place);
     setReport(data);
     setCompare(null);
     setListing(false);
@@ -71,36 +93,56 @@ export default function Home() {
       return setStage({ kind: "error", message: "This PDF is over 150 MB. Split the set and upload the architectural and structural sheets." });
     }
     setReport(null);
+    go({});
+    const signal = begin();
     const base = { file: file.name, size: file.size };
     setStage({ kind: "uploading", ...base, fraction: 0 });
     try {
-      const res = await uploadPdf(file, (fraction) =>
-        setStage(fraction < 1 ? { kind: "uploading", ...base, fraction } : { kind: "reading", ...base, since: Date.now() }),
+      const res = await uploadPdf(
+        file,
+        (fraction) => setStage(fraction < 1 ? { kind: "uploading", ...base, fraction } : { kind: "reading", ...base, since: Date.now() }),
+        signal,
       );
       await finish(res);
     } catch (e) {
-      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      if (!stopped(e)) setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
   async function openProject(id: string) {
     setReport(null);
+    go({ project: id });
+    const signal = begin();
     setStage({ kind: "reading", file: "saved project", size: 0, since: Date.now() });
     try {
-      await finish(await fetch(`/api/projects/${encodeURIComponent(id)}`));
+      await finish(await fetch(`/api/projects/${encodeURIComponent(id)}`, { signal }), { project: id });
     } catch (e) {
-      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      if (!stopped(e)) setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  /** Back to the start page: nothing open, nothing being read. */
+  function home() {
+    loading.current?.abort();
+    go({});
+    setReport(null);
+    setCompare(null);
+    setListing(false);
+    setStage({ kind: "idle" });
   }
 
   async function compareProjects(a: string, b: string) {
     setReport(null);
+    const signal = begin();
     setStage({ kind: "reading", file: "two saved projects", size: 0, since: Date.now() });
     try {
       const [ra, rb] = await Promise.all(
         [a, b].map(async (id) => {
-          const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
-          const data = await res.json().catch(() => ({ detail: `The server answered ${res.status}.` }));
+          const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { signal });
+          const data = await res.json().catch((e) => {
+            if (stopped(e)) throw e;
+            return { detail: `The server answered ${res.status}.` };
+          });
           if (!res.ok) throw new Error(data.detail || `The server answered ${res.status}.`);
           return data as Report;
         }),
@@ -109,30 +151,56 @@ export default function Home() {
       setStage({ kind: "idle" });
       window.scrollTo({ top: 0 });
     } catch (e) {
-      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      if (!stopped(e)) setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
   async function deleteProject(id: string) {
+    const name = projects.find((p) => p.id === id)?.name ?? "this project";
+    if (!window.confirm(`Delete "${name}" and its drawing set? This cannot be undone.`)) return;
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
-    if (res?.ok) setProjects((all) => all.filter((p) => p.id !== id));
+    if (res?.ok) return setProjects((all) => all.filter((p) => p.id !== id));
+    // say so: a project that stays listed still has its drawing set on file
+    const detail = (await res?.json().catch(() => null))?.detail;
+    setStage({ kind: "error", message: detail || "The project could not be deleted. Check your connection and try again." });
   }
 
   async function openSample(name: string) {
     if (!name) return;
     setReport(null);
+    go({ sample: name });
+    const signal = begin();
     setStage({ kind: "reading", file: name, size: 0, since: Date.now() });
     try {
-      await finish(await fetch(`/api/samples/${encodeURIComponent(name)}`));
+      await finish(await fetch(`/api/samples/${encodeURIComponent(name)}`, { signal }), { sample: name });
     } catch (e) {
-      setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      if (!stopped(e)) setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
+  // The address changed (first load, Back, Forward, the Reports link): show what it names.
+  useEffect(() => {
+    const want = placeOf(at);
+    if (want.project === shown.current.project && want.sample === shown.current.sample) return;
+    const show = want.project ? () => openProject(want.project ?? "") : want.sample ? () => openSample(want.sample ?? "") : home;
+    show(); // the address bar is the outside system this effect follows
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on address changes only; the openers read fresh state
+  }, [at]);
+
+  const pdf = report && pdfAt(report); // the drawing set itself, when it is on file
   return (
     <>
       <TopBar place="reports" user={user}>
-        {report && <span className="file" title={report.name}>{report.name}</span>}
+        {report && pdf && (
+          <a className="file link" href={pdf} target="_blank" rel="noopener" title={`Open ${report.name} (PDF)`}>
+            {report.name}
+          </a>
+        )}
+        {report && !pdf && (
+          <span className="file" title={report.name}>
+            {report.name}
+          </span>
+        )}
         {compare && !report && (
           <button className="btn" onClick={() => setCompare(null)}>
             Back to projects
@@ -163,7 +231,7 @@ export default function Home() {
             <button className="btn tip tip-below" data-tip="The whole report as a PDF, every row with its sheet and page." onClick={() => printReport(report.name)}>
               Download PDF
             </button>
-            <button className="btn tip tip-below" data-tip="Read another drawing set. Edits on this one are lost." onClick={() => picker.current?.click()}>
+            <button className="btn tip tip-below" data-tip={report.project_id ? "Read another drawing set. Edits on this one are kept on this device." : "Read another drawing set. Edits on this one are lost."} onClick={() => picker.current?.click()}>
               New PDF
             </button>
           </>
@@ -171,9 +239,9 @@ export default function Home() {
       </TopBar>
       <main>
         {report ? (
-          <Results key={loads} report={report} jurisdiction={jurisdiction} />
+          <Results key={loads} report={report} jurisdiction={jurisdiction} onStartOver={() => setLoads((n) => n + 1)} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
-          <Loading stage={stage} />
+          <Loading stage={stage} onCancel={home} />
         ) : listing ? (
           <MaterialList onResult={finish} onBack={() => setListing(false)} />
         ) : compare ? (

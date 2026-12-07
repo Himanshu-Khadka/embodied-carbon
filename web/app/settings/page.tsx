@@ -32,7 +32,7 @@ interface Session {
   device: string | null;
 }
 
-const day = (s: string | null) => (s ? new Date(s).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" }) : "Never");
+const day = (s: string | null) => (s ? new Date(s).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "Never");
 
 function browserName(ua: string | null): string {
   if (!ua) return "Unknown device";

@@ -198,6 +198,14 @@ export function grow(poly: Pt[], d: number): Pt[] {
   });
 }
 
+/** An outline's corners, each once: a ring closed by repeating its first corner makes zero-length sides. */
+function corners(outline: Pt[]): Pt[] {
+  const same = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+  const out = outline.filter((p, i) => i === 0 || !same(p, outline[i - 1]));
+  if (out.length > 1 && same(out[0], out[out.length - 1])) out.pop();
+  return out;
+}
+
 /** Plans in storey order, bottom up. */
 function stack(r: Report): { plan: number; storey: string }[] {
   const order = [...ORDER, ...(r.floors ?? [])];
@@ -256,11 +264,12 @@ export function buildModel(r: Report): Model {
   for (const { plan: k, storey } of levels) {
     const plan = r.plans[k];
     const m = metresPerPx(plan);
-    if (!m || plan.outline.length < 3) {
+    const outline = corners(plan.outline);
+    if (!m || outline.length < 3) {
       notes.push(`${storey} floor: no measured outline, so it is left out.`);
       continue;
     }
-    const raw: Pt[] = plan.outline.map(([x, z]) => [x * m, z * m]);
+    const raw: Pt[] = outline.map(([x, z]) => [x * m, z * m]);
     const page = pagePos(plan, m);
     const b = box(raw);
     let offset: Pt;
@@ -453,6 +462,7 @@ export function buildModel(r: Report): Model {
     );
   }
 
+  if (!parts.length) return { parts, sheets, size: [0, 0, 0], notes }; // no floor had an outline
   const flat = parts.filter((p) => p.kind !== "gable") as Exclude<Part, { kind: "gable" }>[];
   const xs = flat.flatMap((p) => ("poly" in p ? p.poly.map((q) => q[0]) : [p.a[0], p.b[0]]));
   const zs = flat.flatMap((p) => ("poly" in p ? p.poly.map((q) => q[1]) : [p.a[1], p.b[1]]));
