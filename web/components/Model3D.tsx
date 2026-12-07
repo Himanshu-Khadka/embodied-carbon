@@ -61,13 +61,20 @@ const area = (poly: [number, number][]) => Math.abs(signedArea(poly));
 export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, parts: Part[] = []) {
   if (part.kind === "wall") {
     const g = wallGroups(R, part.plan).find((x) => x.key === part.group);
+    // a wall the takeoff measured has its (maybe edited) length; one built from the drawing or the outline has its own
+    const lengthOf = (x: Extract<Part, { kind: "wall" }>) => {
+      const measured = g?.walls.find((y) => y.id === x.id);
+      return measured ? (edits[measured.id] ?? measured.length_m) : Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]);
+    };
     const w = g?.walls.find((x) => x.id === part.id);
-    const len = w ? (edits[w.id] ?? w.length_m) : 0;
-    const total = g ? groupLength(g, edits) : 0;
+    const len = lengthOf(part);
+    // the group's carbon is shared by length over every wall of the group that stands in the model
+    const same = parts.filter((x): x is Extract<Part, { kind: "wall" }> => x.kind === "wall" && x.plan === part.plan && x.group === part.group);
+    const total = same.reduce((s, x) => s + lengthOf(x), 0) || (g ? groupLength(g, edits) : 0);
     const share = total > 0 ? len / total : 0;
     const carbon = (g?.rows ?? []).reduce((a, i) => a + kg[i] * share, 0);
     return {
-      title: `${part.exterior ? "Outside wall" : "Interior wall"}${w?.type ? ` ${w.type}` : ""}, ${part.storey.toLowerCase()} floor`,
+      title: `${part.exterior ? "Outside wall" : "Interior wall"}${(w?.type ?? g?.type) ? ` ${w?.type ?? g?.type}` : ""}, ${part.storey.toLowerCase()} floor`,
       line: `${fmt(len, 2)} m × ${fmt(part.h, 2)} m = ${fmt(len * part.h, 1)} m²${part.holes.length ? `, ${part.holes.length} opening${part.holes.length > 1 ? "s" : ""}` : ""}${edits[part.id] === 0 ? " · removed" : ""}`,
       kg: carbon,
       m2: len * part.h,
@@ -77,13 +84,19 @@ export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, 
     // its share, by area, of the windows and doors on its floor
     const w = Math.hypot(part.b[0] - part.a[0], part.b[1] - part.a[1]);
     const a = w * part.h;
-    const same = parts.filter((x): x is Extract<Part, { kind: "opening" }> => x.kind === "opening" && x.floor === part.floor);
+    // rows on the opening's own floor are shared on that floor; many takeoffs list windows and doors once
+    // for the house, on no floor: that is shared by the openings on floors with no rows of their own
+    const openings = parts.filter((x): x is Extract<Part, { kind: "opening" }> => x.kind === "opening");
+    const listed = (floor: string) => elementKg(R, kg, "openings", floor);
+    const own = listed(part.floor);
+    const onFloor = own || elementKg(R, kg, "openings") - [...new Set(openings.map((x) => x.floor))].reduce((s, f) => s + listed(f), 0);
+    const same = openings.filter((x) => (own ? x.floor === part.floor : !listed(x.floor)));
     const all = same.reduce((s, x) => s + Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]) * x.h, 0);
     const name = part.type === "garage" ? "Garage door" : part.type === "door" ? "Door" : "Window";
     return {
       title: `${name}, ${part.storey.toLowerCase()} floor`,
       line: `${fmt(w, 2)} m × ${fmt(part.h, 2)} m${part.read ? ", size from the plan" : ", typical height"}`,
-      kg: all > 0 ? (elementKg(R, kg, "openings", part.floor) * a) / all : 0,
+      kg: all > 0 ? (onFloor * a) / all : 0,
       m2: a,
     };
   }
@@ -354,7 +367,7 @@ function trisMesh(tris: number[]): THREE.BufferGeometry {
 }
 
 /** The plan image on a floor's top face, clipped to the floor outline. */
-function sheetMesh(sheet: Sheet, poly: [number, number][], y: number): THREE.Mesh {
+function sheetMesh(sheet: Sheet, poly: [number, number][], y: number, loaded: () => void): THREE.Mesh {
   const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
   const g = new THREE.ShapeGeometry(shape);
   g.rotateX(-Math.PI / 2); // shape y = -z: lies flat, x and z as on the plan
@@ -366,7 +379,7 @@ function sheetMesh(sheet: Sheet, poly: [number, number][], y: number): THREE.Mes
     uv[2 * i + 1] = 1 - (pos.getZ(i) - sheet.z0) / sheet.h;
   }
   g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  const tex = new THREE.TextureLoader().load(sheet.image);
+  const tex = new THREE.TextureLoader().load(sheet.image, loaded);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const m = new THREE.Mesh(
@@ -399,6 +412,18 @@ function roofMesh(p: Extract<Part, { kind: "roof" }>): THREE.BufferGeometry {
   return trisMesh([...pos]);
 }
 
+/** Frees the GPU memory of everything under `root`: geometries, materials and the pictures on them. */
+function free(root: THREE.Object3D) {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
+    o.geometry.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      (m as THREE.MeshStandardMaterial).map?.dispose(); // a shared pattern is uploaded again if still in use
+      m.dispose();
+    }
+  });
+}
+
 /** 3D model of the measured building: drag to turn, wheel to zoom, click a part to pick it. */
 export function Model3D(p: Props) {
   const R = p.report;
@@ -410,6 +435,7 @@ export function Model3D(p: Props) {
   const [hover, setHover] = useState<{ part: Part; x: number; y: number } | null>(null);
   const [rowHover, setRowHover] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -422,6 +448,8 @@ export function Model3D(p: Props) {
     grid: THREE.GridHelper | null;
     meshes: Map<string, { mesh: THREE.Mesh; part: Part; extra: THREE.Mesh[] }>;
     look: Record<string, THREE.MeshStandardMaterial>;
+    dirty: boolean; // something changed: draw the next frame
+    home: { position: THREE.Vector3; target: THREE.Vector3 } | null; // the opening view, for Reset view
   } | null>(null);
 
   const storeyOrder = useMemo(() => {
@@ -445,6 +473,7 @@ export function Model3D(p: Props) {
   const total = p.kg.reduce((a, b) => a + b, 0);
   const elements = ELEMENTS.map((e) => ({ ...e, kg: elementKg(R, p.kg, e.id) })).filter((e) => e.kg > 0);
   const element = rowHover ?? p.element;
+  const hoverId = hover?.part.id;
 
   // set up the renderer once
   useEffect(() => {
@@ -491,30 +520,35 @@ export function Model3D(p: Props) {
       garage: mat("#ecebe6"),
       groove: mat("#c9c8c2"),
     };
-    three.current = { renderer, scene, camera, controls, sun, group, ground, grid: null, meshes: new Map(), look };
+    const state = { renderer, scene, camera, controls, sun, group, ground, grid: null, meshes: new Map(), look, dirty: true, home: null };
+    three.current = state;
     let raf = 0;
+    // a still model costs nothing: draw only while it turns or after something changed
     const loop = () => {
-      controls.update();
-      renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
+      if (!controls.update() && !state.dirty) return;
+      state.dirty = false;
+      renderer.render(scene, camera);
     };
     loop();
     const ro = new ResizeObserver(() => {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // the window may have moved to another screen
       renderer.setSize(el.clientWidth, el.clientHeight);
       camera.aspect = el.clientWidth / el.clientHeight;
       camera.updateProjectionMatrix();
+      state.dirty = true;
     });
     ro.observe(el);
+    // three.js rebuilds a lost graphics context itself; a still model then needs one fresh frame
+    const restored = () => (state.dirty = true);
+    renderer.domElement.addEventListener("webglcontextrestored", restored);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      renderer.domElement.removeEventListener("webglcontextrestored", restored);
       controls.dispose();
-      scene.traverse((o) => {
-        if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
-          o.geometry.dispose();
-          (o.material as THREE.Material).dispose();
-        }
-      });
+      free(scene);
+      for (const m of Object.values(look)) m.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       three.current = null;
@@ -525,6 +559,7 @@ export function Model3D(p: Props) {
   useEffect(() => {
     const t = three.current;
     if (!t) return;
+    free(t.group);
     t.group.clear();
     t.meshes.clear();
     const ink = token("--ink", "#111111");
@@ -560,7 +595,7 @@ export function Model3D(p: Props) {
       }
       // the floor plan drawing on its floor, inside the outline: walls stand on their own lines
       const sheet = part.kind === "slab" ? model.sheets.find((x) => x.slab === part.id) : undefined;
-      if (sheet && part.kind === "slab") mesh.add(sheetMesh(sheet, part.poly, part.y0 + part.t));
+      if (sheet && part.kind === "slab") mesh.add(sheetMesh(sheet, part.poly, part.y0 + part.t, () => (t.dirty = true)));
       mesh.name = info.get(part.id)?.title ?? part.id;
       mesh.userData = { ...mesh.userData, id: part.id };
       for (const m of [mesh, ...extra]) {
@@ -577,7 +612,11 @@ export function Model3D(p: Props) {
     t.scene.fog = new THREE.Fog(token("--plan-paper", "#ffffff"), span * 3.5, span * 9);
     t.ground.position.y = -0.12; // a little foundation shows above the ground
     const size = Math.ceil(span * 1.4);
-    if (t.grid) t.scene.remove(t.grid);
+    if (t.grid) {
+      t.scene.remove(t.grid);
+      t.grid.geometry.dispose();
+      (t.grid.material as THREE.Material).dispose();
+    }
     t.grid = new THREE.GridHelper(size, Math.round(size / 2), token("--rule", "#dadad6"), token("--rule", "#dadad6")); // 2 m squares
     t.grid.position.y = -0.11;
     t.grid.raycast = () => {};
@@ -611,7 +650,12 @@ export function Model3D(p: Props) {
     t.camera.near = span / 200;
     t.camera.far = span * 40;
     t.camera.updateProjectionMatrix();
+    // zoom stays between standing at a wall and seeing the whole lot
+    t.controls.minDistance = span * 0.25;
+    t.controls.maxDistance = span * 7;
     t.controls.update();
+    t.home = { position: t.camera.position.clone(), target: t.controls.target.clone() };
+    t.dirty = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- names only; colours update below
   }, [model]);
 
@@ -670,7 +714,7 @@ export function Model3D(p: Props) {
       const charted = (!element || partIs(part, element, placed)) && (!p.floor || part.floor === p.floor);
       const pointing = !p.pick && (element || p.floor);
       if (pointing && charted && element && colour !== "carbon") c = elCol.get(element === "openings" && part.kind !== "opening" ? "walls" : part.element) ?? c;
-      const lit = (isWall && p.lit === part.group) || hover?.part.id === part.id;
+      const lit = (isWall && p.lit === part.group) || hoverId === part.id;
       const removed = isWall && p.edits[part.id] === 0;
       const base = removed ? col.removed : picked ? col.accent : c;
       // everything not picked or charted fades, so the pick stands out
@@ -705,8 +749,47 @@ export function Model3D(p: Props) {
         else if (ch.userData.role === "sheet") ((ch as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = fade ? 0.3 : 0.92;
       }
     }
+    t.dirty = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- visible() reads show/current
-  }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hover, element, p.floor, finish, textures]);
+  }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hoverId, element, p.floor, finish, textures]);
+
+  // the siding and roofing patterns live as long as the finish they were drawn for
+  useEffect(
+    () => () => {
+      textures.wall?.dispose();
+      textures.roof?.dispose();
+    },
+    [textures],
+  );
+
+  /** Turn (radians), tilt (radians) or zoom (factor) the view by hand: the keyboard's way to do what dragging does. */
+  const nudge = (turn: number, tilt: number, zoom: number) => {
+    const t = three.current;
+    if (!t) return;
+    const s = new THREE.Spherical().setFromVector3(t.camera.position.clone().sub(t.controls.target));
+    s.theta += turn;
+    s.phi = Math.min(Math.max(s.phi + tilt, 0.05), t.controls.maxPolarAngle);
+    s.radius = Math.min(Math.max(s.radius * zoom, t.controls.minDistance), t.controls.maxDistance);
+    t.camera.position.copy(t.controls.target).add(new THREE.Vector3().setFromSpherical(s));
+    t.dirty = true;
+  };
+  const resetView = () => {
+    const t = three.current;
+    if (!t?.home) return;
+    t.camera.position.copy(t.home.position);
+    t.controls.target.copy(t.home.target);
+    t.dirty = true;
+  };
+  const KEYS: Record<string, () => void> = {
+    ArrowLeft: () => nudge(-0.15, 0, 1),
+    ArrowRight: () => nudge(0.15, 0, 1),
+    ArrowUp: () => nudge(0, -0.1, 1),
+    ArrowDown: () => nudge(0, 0.1, 1),
+    "+": () => nudge(0, 0, 0.85),
+    "=": () => nudge(0, 0, 0.85),
+    "-": () => nudge(0, 0, 1 / 0.85),
+    "0": resetView,
+  };
 
   const hit = (e: React.PointerEvent): Part | null => {
     const t = three.current;
@@ -755,11 +838,15 @@ export function Model3D(p: Props) {
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       },
-      () => setFailed(true),
+      () => setExportFailed(true),
       { binary: true, onlyVisible: true },
     );
   };
 
+  const pickElement = (id: string) => {
+    p.onPick(p.plan, null);
+    p.onElement(p.element === id ? null : id);
+  };
   const d = hover ? info.get(hover.part.id) : undefined;
   const lo = (i: number) => (i === 0 ? 0 : breaks[i - 1]);
 
@@ -791,6 +878,14 @@ export function Model3D(p: Props) {
       <div
         ref={box}
         className="m3d-stage"
+        tabIndex={0}
+        role="application"
+        aria-label="3D model of the building. Arrow keys turn and tilt it, plus and minus zoom, 0 resets the view. The table below lists the same parts."
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || !KEYS[e.key]) return; // not while a button inside has the keys
+          e.preventDefault();
+          KEYS[e.key]();
+        }}
         onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })}
         onPointerMove={(e) => {
           if (e.buttons) return setHover(null);
@@ -805,10 +900,20 @@ export function Model3D(p: Props) {
           choose(hit(e));
         }}
       >
-        <button className="m3d-dl btn quiet" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={download}>
-          Download .glb
-        </button>
+        <span className="m3d-dl" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+          <button className="btn quiet" onClick={resetView}>
+            Reset view
+          </button>
+          <button className="btn quiet" onClick={download}>
+            Download .glb
+          </button>
+        </span>
       </div>
+      {exportFailed && (
+        <p className="error" role="alert">
+          The model could not be saved as a .glb file. Try again, or use another browser.
+        </p>
+      )}
       {hover && d && (
         <div className="wall-tip" role="tooltip" style={{ right: Math.max(8, window.innerWidth - hover.x + 16), top: hover.y + 12 }}>
           <b>{d.title}</b>
@@ -843,11 +948,17 @@ export function Model3D(p: Props) {
             <tr
               key={e.id}
               className={`pickable${p.element === e.id ? " picked" : ""}`}
+              tabIndex={0}
+              aria-selected={p.element === e.id}
               onPointerEnter={() => setRowHover(e.id)}
               onPointerLeave={() => setRowHover(null)}
-              onClick={() => {
-                p.onPick(p.plan, null);
-                p.onElement(p.element === e.id ? null : e.id);
+              onFocus={() => setRowHover(e.id)}
+              onBlur={() => setRowHover(null)}
+              onClick={() => pickElement(e.id)}
+              onKeyDown={(ev) => {
+                if (ev.key !== "Enter" && ev.key !== " ") return;
+                ev.preventDefault();
+                pickElement(e.id);
               }}
             >
               <td>

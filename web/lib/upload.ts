@@ -1,8 +1,10 @@
 // POST a file with real upload progress (fetch can't report it).
 
-export function uploadPdf(file: File, onProgress: (fraction: number) => void): Promise<Response> {
+export function uploadPdf(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    signal?.addEventListener("abort", () => xhr.abort());
+    xhr.onabort = () => reject(new DOMException("cancelled", "AbortError"));
     xhr.open("POST", "/api/analyze");
     xhr.responseType = "text";
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);

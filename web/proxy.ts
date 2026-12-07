@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { loginUrl } from "@/lib/place";
 import { crossSite, csp } from "@/lib/security";
 import { cookieName, userFromToken } from "@/lib/session";
 
@@ -18,7 +19,7 @@ export async function proxy(req: NextRequest) {
   if (!isPublic(pathname) && !(await userFromToken(req.cookies.get(cookieName())?.value))) {
     const res = api
       ? NextResponse.json({ detail: "sign in first" }, { status: 401 })
-      : NextResponse.redirect(new URL(pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(pathname)}`, req.url));
+      : NextResponse.redirect(new URL(loginUrl(pathname, req.nextUrl.search), req.url));
     res.headers.set("cache-control", "private, no-store");
     return res;
   }

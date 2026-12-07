@@ -3,7 +3,9 @@ import { z } from "zod";
 import { deleteUser, getPrefs, passwordMatches, updateProfile } from "@/lib/accounts";
 import { accountUser } from "@/lib/account-route";
 import { sendVerifyEmail } from "@/lib/auth-flow";
+import { dropUnused } from "@/lib/drawings";
 import { body, json, problem } from "@/lib/http";
+import { drawingsOf } from "@/lib/projects";
 import { log } from "@/lib/log";
 import { clearedCookie } from "@/lib/session";
 
@@ -48,7 +50,9 @@ export async function DELETE(req: Request) {
   const input = await body(req, Delete);
   if (input instanceof Response) return input;
   if (!(await passwordMatches(user.id, input.password))) return problem(403, "Wrong password.");
+  const pdfs = await drawingsOf(user.id);
   await deleteUser(user.id);
+  await dropUnused(pdfs); // one the engine misses is swept after a later read (lib/drawings.ts)
   log.info("account deleted", { user: user.id });
   const res = NextResponse.json({ ok: true }, { headers: { "cache-control": "private, no-store" } });
   res.cookies.set(clearedCookie());

@@ -11,6 +11,7 @@ import { tidy } from "@/lib/text";
 import type { Report } from "@/lib/types";
 import { kgPer, shownUnit, toShown } from "@/lib/units";
 import { QtyInput } from "./QtyInput";
+import { PageLinks } from "./SourcePage";
 
 const cite = (x: { sheet: string; page?: number }) => (x.page ? `${x.sheet ? `${x.sheet} ` : ""}p.${x.page}` : x.sheet);
 
@@ -43,6 +44,7 @@ interface Props {
   onCsv: () => void;
   onXlsx?: () => void;
   locate?: (i: number) => (() => void) | undefined; // show the row's walls on the drawing
+  onPage?: (page: number) => void; // show a page of the drawing set in the drawings panel
 }
 
 export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsTable(p, ref) {
@@ -278,10 +280,10 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                         <dd>
                           {src.length
                             ? src.map((x, k) => (
-                                <span key={k}>
-                                  {k > 0 && "; "}
+                                <span key={k} className="src-line">
                                   <b className="code">{x.sheet || "page"}</b> {x.title}
                                   {x.page ? `, PDF page ${x.page}` : ""}
+                                  {x.page ? <PageLinks report={R} page={x.page} onPage={p.onPage} /> : null}
                                 </span>
                               ))
                             : "Not tied to a sheet"}

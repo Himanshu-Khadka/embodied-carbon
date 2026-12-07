@@ -3,7 +3,9 @@
 import { fmt } from "@/lib/format";
 import { type PileEdits, pipeChoices, sized } from "@/lib/piles";
 import type { PileSizes, PileType, Report } from "@/lib/types";
+import { pagesNamed } from "@/lib/source";
 import { CommitInput } from "./CommitInput";
+import { PageLinks } from "./SourcePage";
 
 // Screw piles by type. Each size can be changed; a size the drawings don't give is marked.
 
@@ -43,11 +45,13 @@ export function PileTable({
   edits,
   kg,
   onEdit,
+  onPage,
 }: {
   report: Report;
   edits: PileEdits;
   kg: number[];
   onEdit: (id: string, sizes: Partial<PileSizes>) => void;
+  onPage?: (page: number) => void; // show a page of the drawing set
 }) {
   const types = (R.piles ?? []).map((t) => sized(t, edits));
   if (!types.length) return null;
@@ -108,7 +112,12 @@ export function PileTable({
               </Cell>
               <td className="r num">{fmt(t.kg_each)}</td>
               <td className="r num">{t.row != null ? fmt(kg[t.row]) : "–"}</td>
-              <td className="small">{openSizes(t)}</td>
+              <td className="small">
+                {openSizes(t)}
+                {pagesNamed(t.from).map((n) => (
+                  <PageLinks key={n} report={R} page={n} onPage={onPage} />
+                ))}
+              </td>
             </tr>
           ))}
         </tbody>

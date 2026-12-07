@@ -50,6 +50,13 @@ Saved projects: every report a signed-in user gets is stored (gzipped engine JSO
 start page, so it opens again without re-reading the PDF. Edits and swaps are not saved yet. The free
 plan keeps the newest 100 (`lib/plans.ts`).
 
+Kept drawings: with accounts on, the engine keeps each uploaded PDF on its `data/out` volume, named by
+SHA-256 (`projects.pdf_sha`), so a source link in the report can show the page a number came from
+(`/api/source/...`, the owner only). The PDF is deleted when the last project pointing at it is deleted,
+falls off the plan's limit, or its account is deleted. After every read a sweep also deletes PDFs older than
+an hour that no project points at (a read that timed out or was cancelled, a delete the engine missed).
+Say all this in the privacy notice before taking customers.
+
 Schema changes are numbered entries in `db/migrations.mjs`; the server applies new ones when it starts.
 
 Local database: `docker run -d -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=carbon -p 3306:3306 mysql:8.4`,

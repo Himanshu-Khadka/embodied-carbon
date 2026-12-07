@@ -10,19 +10,29 @@ import hmac
 import json
 import logging
 import os
+import re
+import shutil
 import tempfile
 import time
 import uuid
 from pathlib import Path
 
+import pymupdf
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from embodied_carbon.ranges import apply_pile_sizes, apply_profile
-from embodied_carbon.report import VERSION, report
+from embodied_carbon.report import CACHE_DIR, VERSION, file_hash, report
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data/raw"
+
+# Uploaded sets the front end asked to keep (keep=1), named by their SHA-256, on
+# the same volume as the cache. A source link in the report opens the page a
+# number came from. The front end deletes one when no project uses it any more.
+DRAWINGS_DIR = CACHE_DIR.parent / "drawings"
+SHA = re.compile(r"[0-9a-f]{64}")
+PAGE_LONG_SIDE_PX = 3000  # enough to read dimension text zoomed in; the long side, so an odd page can't ask for a huge picture
 
 # When set, every call must carry it in X-Engine-Token (the engine is then
 # safe to run on a public port; only the front end knows the token).
@@ -114,20 +124,87 @@ def check_engine(engine):
         raise HTTPException(400, f"engine must be one of {', '.join(ENGINES)}")
 
 
-@app.get("/api/samples/{name}")
-def sample(name: str, engine: str = "hybrid", profile: str = "", piles: str = ""):
-    check_engine(engine)
+def sample_path(name):
     path = sample_sets().get(name)
     if path is None:  # only files we listed, never a path from the browser
         raise HTTPException(404, f"no drawing set called {name}")
-    return with_profile(report(path, engine=engine), profile, piles)
+    return path
+
+
+@app.get("/api/samples/{name}")
+def sample(name: str, engine: str = "hybrid", profile: str = "", piles: str = ""):
+    check_engine(engine)
+    return with_profile(report(sample_path(name), engine=engine), profile, piles)
+
+
+@app.get("/api/samples/{name}/pdf")
+def sample_pdf(name: str):
+    return FileResponse(sample_path(name), media_type="application/pdf")
+
+
+@app.get("/api/samples/{name}/page/{n}")
+def sample_page(name: str, n: int):
+    return page_png(sample_path(name), n)
+
+
+def kept_path(sha):
+    """A kept drawing set. Only a full hash is looked up, never a path."""
+    if not SHA.fullmatch(sha) or not (DRAWINGS_DIR / f"{sha}.pdf").is_file():
+        raise HTTPException(404, "no such drawing set")
+    return DRAWINGS_DIR / f"{sha}.pdf"
+
+
+def page_png(path, n):
+    """Page n (from 1) of a PDF as a PNG."""
+    with pymupdf.open(path) as doc:
+        if not 1 <= n <= doc.page_count:
+            raise HTTPException(404, f"no page {n} in this drawing set")
+        page = doc[n - 1]
+        zoom = PAGE_LONG_SIDE_PX / max(page.rect.width, page.rect.height)
+        png = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("png")
+    return Response(png, media_type="image/png")
+
+
+@app.get("/api/drawings")
+def drawings_kept():
+    """Every kept set and how long ago it was last uploaded, so the front end can
+    delete the ones no project points at (web/lib/drawings.ts, sweep)."""
+    now = time.time()
+    found = DRAWINGS_DIR.glob("*.pdf") if DRAWINGS_DIR.is_dir() else []
+    return [{"sha": p.stem, "age_s": max(0, round(now - p.stat().st_mtime))} for p in found]
+
+
+@app.get("/api/drawings/{sha}/pdf")
+def drawing_pdf(sha: str):
+    return FileResponse(kept_path(sha), media_type="application/pdf")
+
+
+@app.get("/api/drawings/{sha}/page/{n}")
+def drawing_page(sha: str, n: int):
+    return page_png(kept_path(sha), n)
+
+
+@app.delete("/api/drawings/{sha}")
+def drawing_delete(sha: str):
+    """Safe to repeat: deleting a set that is already gone is fine."""
+    if not SHA.fullmatch(sha):
+        raise HTTPException(404, "no such drawing set")
+    (DRAWINGS_DIR / f"{sha}.pdf").unlink(missing_ok=True)
+    return {"ok": True}
 
 
 @app.post("/api/takeoff")
-def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = "", piles: str = ""):
+def takeoff(
+    file: UploadFile,
+    engine: str = "hybrid",
+    profile: str = "",
+    piles: str = "",
+    keep: bool = False,
+):
     """engine=hybrid (default): vector rules (+ wall model if installed),
     then Claude reads only what the rules couldn't (needs ANTHROPIC_API_KEY;
-    without it, plain rules). engine=rules: never call Claude."""
+    without it, plain rules). engine=rules: never call Claude.
+    keep=1: keep the PDF (see DRAWINGS_DIR); the answer carries its file_sha."""
     check_engine(engine)
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "upload a PDF drawing set")
@@ -140,7 +217,19 @@ def takeoff(file: UploadFile, engine: str = "hybrid", profile: str = "", piles: 
             raise HTTPException(
                 422, f"could not read this drawing set: {type(e).__name__}: {e}"
             ) from e
-    return with_profile(data, profile, piles)
+        data = with_profile(data, profile, piles)
+        if keep:  # only a set that could be read, and only once the answer is ready
+            sha = file_hash(path)
+            DRAWINGS_DIR.mkdir(parents=True, exist_ok=True)
+            dest = DRAWINGS_DIR / f"{sha}.pdf"
+            if dest.exists():
+                dest.touch()  # uploaded again: it counts as new for the sweep
+            else:  # whole file or nothing: another request may be reading the folder
+                part = dest.with_suffix(".part")
+                shutil.copyfile(path, part)
+                part.replace(dest)
+            data["file_sha"] = sha
+    return data
 
 
 # ------------------------------------------------------- material lists

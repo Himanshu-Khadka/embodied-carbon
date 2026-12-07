@@ -251,3 +251,87 @@ describe("shed roof and ridge direction", () => {
   });
 });
 
+
+describe("what a part says when pointed at", async () => {
+  const { describe: tell } = await import("@/components/Model3D");
+  const interior = { category: "Interior walls", assembly: "P1", item: "partition", qty: 9, unit: "m", material: "softwood_lumber", kgco2e: 90, status: "measured" as const, floor: "Main" };
+  const outside = { ...interior, category: "Exterior walls", assembly: "W1", item: "wall", kgco2e: 400 };
+
+  it("gives a wall read off the drawing its own length and its share of the carbon", () => {
+    // two partitions as drawn, 5 m and 4 m; the takeoff's measured piece is replaced by them
+    const p = { ...plan("Main"), model_walls: [[50, 0, 52, 50, 140], [0, 60, 40, 62, 140]] as Plan["model_walls"] };
+    const R = { ...house([p]), boq: [interior] };
+    const parts = buildModel(R).parts;
+    const drawn = parts.filter((x) => x.kind === "wall" && !x.exterior);
+    expect(drawn.length).toBe(2);
+    const told = drawn.map((x) => tell(R, [90], {}, x, parts));
+    expect(told.map((t) => t.kg).reduce((a, b) => a + b, 0)).toBeCloseTo(90); // the group's carbon, shared by length
+    for (const t of told) {
+      expect(t.kg).toBeGreaterThan(0);
+      expect(t.m2).toBeGreaterThan(0);
+      expect(t.line).not.toMatch(/^0\.00 m/);
+    }
+  });
+
+  it("gives an outline side the takeoff did not list a length and a share too", () => {
+    const R = { ...house([plan("Main")]), boq: [outside] };
+    const parts = buildModel(R).parts;
+    const sides = parts.filter((x) => x.kind === "wall" && x.exterior);
+    expect(sides.length).toBe(4); // one measured, three filled in from the outline
+    const told = sides.map((x) => tell(R, [400], {}, x, parts));
+    expect(told.every((t) => t.kg > 0 && t.m2 > 0)).toBe(true);
+    expect(told.map((t) => t.kg).reduce((a, b) => a + b, 0)).toBeCloseTo(400);
+  });
+});
+
+describe("what a window says when pointed at", async () => {
+  const { describe: tell } = await import("@/components/Model3D");
+
+  it("shares the building's windows-and-doors carbon when the rows name no floor", () => {
+    const main = plan("Main", 2.7);
+    main.openings = [
+      { kind: "window", line: [20, 0, 32, 0], height_m: 1.2, sill_m: 0.9, height_read: true },
+      { kind: "door", line: [60, 0, 69, 0], height_m: 2.0, sill_m: 0, height_read: false },
+    ];
+    // one row for every window and door in the house, on no floor in particular
+    const row = { category: "Windows and doors", assembly: "", item: "windows and doors", qty: 2, unit: "ea", material: "pvc_window", kgco2e: 300, status: "measured" as const };
+    const R = { ...house([main]), boq: [row] };
+    const parts = buildModel(R).parts;
+    const told = parts.filter((x) => x.kind === "opening").map((x) => tell(R, [300], {}, x, parts));
+    expect(told).toHaveLength(2);
+    expect(told.every((t) => t.kg > 0)).toBe(true);
+    expect(told.map((t) => t.kg).reduce((a, b) => a + b, 0)).toBeCloseTo(300);
+  });
+});
+
+describe("windows when only some floors list their own", async () => {
+  const { describe: tell } = await import("@/components/Model3D");
+
+  it("counts every window row once: a floor's own rows on that floor, the rest shared by the others", () => {
+    const opening = { kind: "window" as const, line: [20, 0, 32, 0] as [number, number, number, number], height_m: 1.2, sill_m: 0.9, height_read: true };
+    const main = { ...plan("Main", 2.7), openings: [opening] };
+    const second = { ...plan("Second", 2.7), openings: [opening] };
+    const row = { category: "Windows and doors", assembly: "", item: "windows", qty: 1, unit: "ea", material: "pvc_window", status: "measured" as const };
+    // 100 kg listed on the main floor, 60 kg for the house on no floor
+    const R = { ...house([main, second]), boq: [{ ...row, kgco2e: 100, floor: "Main" }, { ...row, kgco2e: 60 }] };
+    const parts = buildModel(R).parts;
+    const told = parts.filter((x) => x.kind === "opening").map((x) => ({ floor: x.floor, kg: tell(R, [100, 60], {}, x, parts).kg }));
+    expect(told.find((t) => t.floor === "Main")?.kg).toBeCloseTo(100);
+    expect(told.find((t) => t.floor === "Second")?.kg).toBeCloseTo(60);
+  });
+});
+
+describe("outlines as the engine sends them", () => {
+  it("roofs a closed outline (first corner repeated) the same as an open one", () => {
+    const open = plan("Main");
+    const closed = { ...open, outline: [...open.outline, open.outline[0]] };
+    const roofOf = (p: Plan) => buildModel(house([p])).parts.find((x) => x.kind === "roof");
+    expect(roofOf(closed)).toEqual(roofOf(open));
+  });
+
+  it("gives a finite size when no plan has a measured outline", () => {
+    const m = buildModel(house([{ ...plan("Main"), outline: [] }]));
+    expect(m.parts).toEqual([]);
+    expect(m.size.every(Number.isFinite)).toBe(true);
+  });
+});

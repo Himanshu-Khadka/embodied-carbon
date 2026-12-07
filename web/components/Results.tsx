@@ -12,7 +12,9 @@ import type { ActiveSwaps, Facts, PileSizes, Report } from "@/lib/types";
 import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
 import { swapPerUnit } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
+import { clearDraft, deviceStore, type Draft, readDraft, writeDraft } from "@/lib/draft";
 import { PileTable } from "./PileTable";
+import { PageLinks, SourcePage } from "./SourcePage";
 import { type PileEdits, pileCsv, withPileEdits } from "@/lib/piles";
 import { DrawingPanel, type DrawingPick } from "./DrawingPanel";
 import { Donut, type Slice } from "./Donut";
@@ -35,30 +37,48 @@ function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   return out;
 }
 
-export function Results({ report: R, jurisdiction = "" }: { report: Report; jurisdiction?: string }) {
+export function Results({ report: R, jurisdiction = "", onStartOver }: { report: Report; jurisdiction?: string; onStartOver?: () => void }) {
   const isList = R.kind === "list"; // a material list: no drawings, no floors, no piles
-  const [qty, setQty] = useState(() => R.boq.map((r) => r.qty));
-  const [active, setActive] = useState<ActiveSwaps>({});
-  const [facts, setFacts] = useState<Facts>({
-    jurisdiction,
-    area: "",
-    pile: R.pile_length_m || 6,
-    units: "",
-  });
+  // the report as read, and the edits kept from last time on this device (saved projects only, lib/draft.ts)
+  const [asRead] = useState<Draft>(() => ({
+    qty: R.boq.map((r) => r.qty),
+    active: {},
+    facts: { jurisdiction, area: "", pile: R.pile_length_m || 6, units: "" },
+    stages: ["A1-A3", "A4", "A5", "B4", "C1-C4"],
+    walls: {},
+    picks: {},
+    piles: {},
+  }));
+  const [kept] = useState(() => readDraft(deviceStore(), R));
+  const [qty, setQty] = useState(() => kept?.qty ?? asRead.qty);
+  const [active, setActive] = useState<ActiveSwaps>(kept?.active ?? {});
+  const [facts, setFacts] = useState<Facts>(kept?.facts ?? asRead.facts);
   // life cycle stages counted in the whole-life total; A1-A3 always
-  const [stagesOn, setStagesOn] = useState<Set<string>>(() => new Set(["A1-A3", "A4", "A5", "B4", "C1-C4"]));
+  const [stagesOn, setStagesOn] = useState<Set<string>>(() => new Set(kept?.stages ?? asRead.stages));
   const [hover, setHover] = useState<Focus | null>(null);
   const [pin, setPin] = useState<Focus | null>(null);
   const [floorTab, setFloorTab] = useState(0);
   const [floorIx, setFloorIx] = useState(0); // 0 = whole house
   const tableRef = useRef<HTMLElement>(null);
   // drawing panel: the plan shown, the wall picked, wall lengths and products the user changed
-  const [panel, setPanel] = useState(R.plans.length > 0);
+  // open beside the report on a wide screen; under 1400 px it is a drawer the reader opens (see globals.css)
+  const [panel, setPanel] = useState(() => R.plans.length > 0 && (typeof window === "undefined" || window.matchMedia("(min-width: 1400px)").matches));
   const [planIx, setPlanIx] = useState(0);
   const [drawPick, setDrawPick] = useState<DrawingPick | null>(null);
-  const [wallEdits, setWallEdits] = useState<WallEdits>({});
-  const [picks, setPicks] = useState<Picks>({});
-  const [pileEdits, setPileEdits] = useState<PileEdits>({});
+  const [sourcePage, setSourcePage] = useState<number | null>(null); // page of the set shown in place of the plan
+  const showPage = (page: number) => {
+    setSourcePage(page);
+    setPanel(true);
+  };
+  const [wallEdits, setWallEdits] = useState<WallEdits>(kept?.walls ?? {});
+  const [picks, setPicks] = useState<Picks>(kept?.picks ?? {});
+  const [pileEdits, setPileEdits] = useState<PileEdits>(kept?.piles ?? {});
+  // keep every edit as it is made; a report with no edits keeps nothing
+  useEffect(() => {
+    const now: Draft = { qty, active, facts, stages: [...stagesOn], walls: wallEdits, picks, piles: pileEdits };
+    if (JSON.stringify(now) === JSON.stringify(asRead)) clearDraft(deviceStore(), R);
+    else writeDraft(deviceStore(), R, now);
+  }, [R, asRead, qty, active, facts, stagesOn, wallEdits, picks, pileEdits]);
   const ratios = useMemo(() => pickRatios(R, picks), [R, picks]);
   const sheetRef = useRef<HTMLElement>(null);
   const [sheetBox, setSheetBox] = useState<{ left: number; width: number } | null>(null);
@@ -234,6 +254,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
     if (!g) return undefined;
     return () => {
       setPanel(true);
+      setSourcePage(null);
       setPlanIx(g.plan);
       setDrawPick({ group: g.group });
     };
@@ -311,13 +332,13 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       <div ref={headRef}>
       <dl className="kpis">
         <div className="kpi">
-          <dt className="tip" data-tip="Total A1–A3 carbon of all materials, with your edits and swaps.">Embodied carbon</dt>
+          <dt tabIndex={0} className="tip" data-tip="Total A1–A3 carbon of all materials, with your edits and swaps.">Embodied carbon</dt>
           <dd className="kpi-value">
             <b className={flash} key={Math.round(s.total)}>{fmt(s.total)}</b> <span className="unit">kgCO₂e</span>
           </dd>
           <dd className="kpi-sub">
             {R.range && R.range.high_kg - R.range.low_kg >= 1 ? (
-              <span className="tip" data-tip={`Where the drawings leave the product open, the total with the lowest and highest product we have an EPD for. Low: ${[...new Set(R.range.lines.map((x) => x.low[0]))].join(", ")}. High: ${[...new Set(R.range.lines.map((x) => x.high[0]))].join(", ")}. Before your edits and swaps.`}>
+              <span tabIndex={0} className="tip" data-tip={`Where the drawings leave the product open, the total with the lowest and highest product we have an EPD for. Low: ${[...new Set(R.range.lines.map((x) => x.low[0]))].join(", ")}. High: ${[...new Set(R.range.lines.map((x) => x.high[0]))].join(", ")}. Before your edits and swaps.`}>
                 Range {fmt(R.range.low_kg)} to {fmt(R.range.high_kg)}
               </span>
             ) : (
@@ -326,14 +347,14 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           </dd>
         </div>
         <div className="kpi">
-          <dt className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
+          <dt tabIndex={0} className="tip" data-tip="Embodied carbon per m² of floor area (A1–A3).">Intensity</dt>
           <dd className="kpi-value">
             <b className={flash} key={area ? Math.round(s.total / area) : 0}>{area ? fmt(s.total / area) : "–"}</b> <span className="unit">kgCO₂e/m²</span>
           </dd>
           <dd className="kpi-sub">over {area ? fmt(area) : "–"} m² of floor</dd>
           {homes.n > 1 && (
             <dd className="kpi-sub">
-              <span className="tip" data-tip={homes.from === "name" ? "A1–A3 divided by the dwellings in the set's file name. Change it under Dwellings." : "A1–A3 divided by the dwellings you entered."}>
+              <span tabIndex={0} className="tip" data-tip={homes.from === "name" ? "A1–A3 divided by the dwellings in the set's file name. Change it under Dwellings." : "A1–A3 divided by the dwellings you entered."}>
                 {fmt(s.total / homes.n)} kgCO₂e per dwelling
               </span>
             </dd>
@@ -341,7 +362,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
         </div>
         <div className="kpi">
           <dt
-            className="tip"
+            tabIndex={0} className="tip"
             data-tip={
               isList
                 ? "Share of the carbon from rows as entered or counted from your dimensions; the rest used a default (named on the row)."
@@ -362,7 +383,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
         </div>
         {wholeLife != null && (
           <div className="kpi">
-            <dt className="tip" data-tip="A1–A3 plus the later stages ticked in the life cycle table: transport to site, construction, replacements and end of life, at published default rates. Module D not counted.">
+            <dt tabIndex={0} className="tip" data-tip="A1–A3 plus the later stages ticked in the life cycle table: transport to site, construction, replacements and end of life, at published default rates. Module D not counted.">
               {allStages ? "Whole life" : "Ticked stages"}
             </dt>
             <dd className="kpi-value">
@@ -375,7 +396,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       <div className={`head${panel ? " no-thumb" : ""}`}>
         <dl className="facts">
           <div>
-            <dt className="tip" data-tip={isList ? "Floor area, for kgCO₂e per m². Leave it empty for a deck, fence or slab." : "Floor area read from the drawings. Type a number to override it."}>
+            <dt tabIndex={0} className="tip" data-tip={isList ? "Floor area, for kgCO₂e per m². Leave it empty for a deck, fence or slab." : "Floor area read from the drawings. Type a number to override it."}>
               Floor area
             </dt>
             <dd>
@@ -384,12 +405,12 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           </div>
           {isList ? (
             <div>
-              <dt className="tip" data-tip="Rows typed, pasted or counted from a template's dimensions. Each row names its EPD.">Source</dt>
+              <dt tabIndex={0} className="tip" data-tip="Rows typed, pasted or counted from a template's dimensions. Each row names its EPD.">Source</dt>
               <dd>Material list, {R.boq.length} rows</dd>
             </div>
           ) : (
           <div>
-            <dt className="tip" data-tip="How the drawings were read: our rules, plus AI only where they left a gap.">Read by</dt>
+            <dt tabIndex={0} className="tip" data-tip="How the drawings were read: our rules, plus AI only where they left a gap.">Read by</dt>
             <dd>
               {R.engine === "hybrid" ? "Drawing rules, AI for gaps" : "Drawing rules"}
               {R.api && <span className="muted"> · ${R.api.cost_usd.toFixed(3)}</span>}
@@ -403,12 +424,12 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           </div>
           )}
           <div>
-            <dt className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing. The headline numbers are A1–A3.">Life cycle stages</dt>
+            <dt tabIndex={0} className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing. The headline numbers are A1–A3.">Life cycle stages</dt>
             <dd>{R.module}</dd>
           </div>
           {anySwap && (
             <div>
-              <dt className="tip" data-tip="Carbon and material price change of the swaps you ticked. Prices are retail, material only, no labour.">
+              <dt tabIndex={0} className="tip" data-tip="Carbon and material price change of the swaps you ticked. Prices are retail, material only, no labour.">
                 Swaps ticked
               </dt>
               <dd>
@@ -424,7 +445,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           {!isList && (
           <div>
             <dt
-              className="tip"
+              tabIndex={0} className="tip"
               data-tip={
                 R.pile_length_page
                   ? `Read from page ${R.pile_length_page} of the drawings.`
@@ -435,13 +456,14 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
             </dt>
             <dd>
               <CommitInput value={facts.pile} onCommit={setPile} className="inline" label="Screw pile length in m" /> m
+              {R.pile_length_page ? <PageLinks report={R} page={R.pile_length_page} onPage={showPage} /> : null}
             </dd>
           </div>
           )}
           {!isList && (
           <div>
             <dt
-              className="tip"
+              tabIndex={0} className="tip"
               data-tip={homes.from === "name" ? "Read from the set's file name. Type a number to change it." : "Homes in the building, for a per-dwelling figure."}
             >
               Dwellings
@@ -459,7 +481,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
           </div>
           )}
           <div>
-            <dt className="tip" data-tip="Where the building is. Puts its city limits first and shows on the final report.">Jurisdiction</dt>
+            <dt tabIndex={0} className="tip" data-tip="Where the building is. Puts its city limits first and shows on the final report.">Jurisdiction</dt>
             <dd>
               <select className="inline" value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })}>
                 {JURISDICTIONS.map((j) => (
@@ -479,12 +501,26 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
       </div>
       </div>
 
+      {kept && onStartOver && (
+        <p className="kept-edits no-print">
+          Your edits from last time are back.{" "}
+          <button
+            className="link"
+            onClick={() => {
+              clearDraft(deviceStore(), R);
+              onStartOver();
+            }}
+          >
+            Start over from the drawings
+          </button>
+        </p>
+      )}
       {R.gaps.length > 0 && (
         <p className="gaps">
           {isList ? (
-            <b className="tip" data-tip="Rows that could not be counted, and what to enter so they can be.">Not counted:</b>
+            <b tabIndex={0} className="tip" data-tip="Rows that could not be counted, and what to enter so they can be.">Not counted:</b>
           ) : (
-            <b className="tip" data-tip="Things the drawings did not show. Each is either assumed or left out, as noted.">Not on the drawings:</b>
+            <b tabIndex={0} className="tip" data-tip="Things the drawings did not show. Each is either assumed or left out, as noted.">Not on the drawings:</b>
           )}{" "}
           {R.gaps.map((g, i) => (
             <span key={i}>
@@ -581,7 +617,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
                 <th>Per unit (kgCO₂e)</th>
                 <th className="r">Carbon (kgCO₂e)</th>
                 <th className="r">
-                  <span className="tip tip-below" data-tip="Retail material price change at today's quantities, checked 2026-11-14. No labour, trim or accessories. Hover a figure for the products and stores.">
+                  <span tabIndex={0} className="tip tip-below" data-tip="Retail material price change at today's quantities, checked 2026-11-14. No labour, trim or accessories. Hover a figure for the products and stores.">
                     Material cost
                   </span>
                 </th>
@@ -604,7 +640,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
                     />
                   </td>
                   <td>
-                    <span className="tip" data-tip={[sw.note, `EPD: ${sw.factor}`].filter(Boolean).join(" · ")}>
+                    <span tabIndex={0} className="tip" data-tip={[sw.note, `EPD: ${sw.factor}`].filter(Boolean).join(" · ")}>
                       {arrows(sw.label)}
                     </span>
                   </td>
@@ -615,7 +651,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
                     })()}
                   </td>
                   <td className={`r num nowrap ${sw.saved_kg >= 0 ? "good" : "bad"}`}>
-                    <span className="tip tip-below" data-tip={`${signed(-100 * sw.saved_pct, 1)}% of the total`}>
+                    <span tabIndex={0} className="tip tip-below" data-tip={`${signed(-100 * sw.saved_pct, 1)}% of the total`}>
                       {signed(-sw.saved_kg)}
                     </span>{" "}
                     <span className="small">{sw.saved_kg >= 0 ? "lower" : "higher"}</span>
@@ -625,7 +661,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
                       const c = swapCost(R, sw, qty);
                       if (c == null || !sw.cost) return <span className="muted small">no price on file</span>;
                       return (
-                        <span className="tip tip-below" data-tip={`${sw.cost.basis}. ${sw.cost.sources.join(" · ")}`}>
+                        <span tabIndex={0} className="tip tip-below" data-tip={`${sw.cost.basis}. ${sw.cost.sources.join(" · ")}`}>
                           {money(c)} <span className="small muted">{c < 0 ? "cheaper" : c > 0 ? "dearer" : ""}</span>
                         </span>
                       );
@@ -640,7 +676,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
 
       {R.reused && R.reused.rows.length > 0 && <Reused reused={R.reused} />}
 
-      <PileTable report={R} edits={pileEdits} kg={s.kg} onEdit={editPiles} />
+      <PileTable report={R} edits={pileEdits} kg={s.kg} onEdit={editPiles} onPage={showPage} />
 
       <MaterialsTable
         ref={tableRef}
@@ -666,6 +702,7 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
         onCsv={downloadCsv}
         onXlsx={downloadXlsx}
         locate={locate}
+        onPage={showPage}
         floor={floorName}
         onClearFloor={() => setFloorIx(0)}
         filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
@@ -756,7 +793,18 @@ export function Results({ report: R, jurisdiction = "" }: { report: Report; juri
         Carbon Ledger · {R.name} · A1–A3 · printed {new Date().toISOString().slice(0, 10)}
       </p>
     </article>
-    {panel && R.plans.length > 0 && (
+    {panel && sourcePage != null && R.drawing ? (
+      <SourcePage
+        key={sourcePage}
+        report={R}
+        page={sourcePage}
+        onBack={R.plans.length > 0 ? () => setSourcePage(null) : undefined}
+        onClose={() => {
+          setSourcePage(null);
+          setPanel(false);
+        }}
+      />
+    ) : panel && R.plans.length > 0 && (
       <DrawingPanel
         report={R}
         plan={planIx}
@@ -823,7 +871,7 @@ function Reused({ reused }: { reused: NonNullable<Report["reused"]> }) {
   return (
     <section>
       <h2>
-        <span className="tip" data-tip="Rows you marked existing. Keeping them means this carbon is not spent again. It is not taken off the total.">
+        <span tabIndex={0} className="tip" data-tip="Rows you marked existing. Keeping them means this carbon is not spent again. It is not taken off the total.">
           Kept, not counted
         </span>
       </h2>
@@ -843,7 +891,7 @@ function Reused({ reused }: { reused: NonNullable<Report["reused"]> }) {
           {reused.rows.map((r, i) => (
             <tr key={i}>
               <td>
-                <span className="tip" data-tip={[r.note, r.factor && `EPD: ${r.factor}`].filter(Boolean).join(" · ")}>{r.item}</span>
+                <span tabIndex={0} className="tip" data-tip={[r.note, r.factor && `EPD: ${r.factor}`].filter(Boolean).join(" · ")}>{r.item}</span>
               </td>
               <td className="r num">{fmt(r.qty, 2)}</td>
               <td>{r.unit}</td>

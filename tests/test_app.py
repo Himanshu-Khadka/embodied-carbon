@@ -177,3 +177,129 @@ def test_swap_rows_point_at_swapped_material(name):
             assert row["material"] == expected, (swap["id"], row["item"])
             before += row["kgco2e"]
         assert before == pytest.approx(swap["before_kg"])
+
+
+# ------------------------------------------------- kept drawings
+# The PDF is kept when the front end asks (keep=1), so a source link in the
+# report can open the page a number came from.
+
+
+def tiny_pdf(pages=2):
+    import pymupdf
+
+    doc = pymupdf.open()
+    for _ in range(pages):
+        doc.new_page()
+    return doc.tobytes()
+
+
+@pytest.fixture
+def kept(tmp_path, monkeypatch):
+    """Drawings go to a temp folder and the slow takeoff is replaced."""
+    from embodied_carbon import web
+
+    monkeypatch.setattr(web, "DRAWINGS_DIR", tmp_path / "drawings")
+    monkeypatch.setattr(web, "report", lambda path, engine="hybrid": {"total_kg": 1.0})
+    return tmp_path / "drawings"
+
+
+def keep(pdf):
+    r = client.post("/api/takeoff?keep=1", files={"file": ("set.pdf", pdf)})
+    assert r.status_code == 200
+    return r.json()["file_sha"]
+
+
+def test_kept_drawing_opens_again(kept):
+    import hashlib
+
+    pdf = tiny_pdf()
+    sha = keep(pdf)
+    assert sha == hashlib.sha256(pdf).hexdigest()
+    got = client.get(f"/api/drawings/{sha}/pdf")
+    assert got.status_code == 200 and got.content == pdf
+    assert got.headers["content-type"] == "application/pdf"
+
+
+def test_drawing_is_not_kept_unless_asked(kept):
+    r = client.post("/api/takeoff", files={"file": ("set.pdf", tiny_pdf())})
+    assert r.status_code == 200 and "file_sha" not in r.json()
+    assert not kept.exists() or not list(kept.iterdir())
+
+
+def test_unreadable_drawing_is_not_kept(kept, monkeypatch):
+    from embodied_carbon import web
+
+    def broken(path, engine="hybrid"):
+        raise ValueError("no pages")
+
+    monkeypatch.setattr(web, "report", broken)
+    r = client.post("/api/takeoff?keep=1", files={"file": ("set.pdf", tiny_pdf())})
+    assert r.status_code == 422
+    assert not kept.exists() or not list(kept.iterdir())
+
+
+def test_page_of_kept_drawing_is_a_picture(kept):
+    sha = keep(tiny_pdf(pages=2))
+    page = client.get(f"/api/drawings/{sha}/page/2")
+    assert page.status_code == 200 and page.headers["content-type"] == "image/png"
+    assert page.content.startswith(b"\x89PNG")
+    assert client.get(f"/api/drawings/{sha}/page/3").status_code == 404
+    assert client.get(f"/api/drawings/{sha}/page/0").status_code == 404
+
+
+def test_deleted_drawing_is_gone(kept):
+    sha = keep(tiny_pdf())
+    assert client.delete(f"/api/drawings/{sha}").status_code == 200
+    assert client.get(f"/api/drawings/{sha}/pdf").status_code == 404
+    assert client.delete(f"/api/drawings/{sha}").status_code == 200  # safe to repeat
+
+
+def test_drawing_is_found_by_hash_only(kept):
+    keep(tiny_pdf())
+    assert client.get("/api/drawings/..%2F..%2Fetc%2Fpasswd/pdf").status_code == 404
+    assert client.get("/api/drawings/abc/pdf").status_code == 404
+    assert client.get(f"/api/drawings/{'0' * 64}/pdf").status_code == 404
+
+
+def test_sample_drawing_opens_by_name(tmp_path, monkeypatch):
+    from embodied_carbon import web
+
+    pdf = tmp_path / "S_Drawings.pdf"
+    pdf.write_bytes(tiny_pdf(pages=1))
+    monkeypatch.setattr(web, "sample_sets", lambda: {"S": pdf})
+    assert client.get("/api/samples/S/pdf").content == pdf.read_bytes()
+    assert client.get("/api/samples/S/page/1").content.startswith(b"\x89PNG")
+    assert client.get("/api/samples/S/page/2").status_code == 404
+    assert client.get("/api/samples/nope/pdf").status_code == 404
+
+
+def test_kept_drawings_are_listed_with_their_age(kept):
+    sha = keep(tiny_pdf())
+    listed = client.get("/api/drawings").json()
+    assert [d["sha"] for d in listed] == [sha]
+    assert 0 <= listed[0]["age_s"] < 60
+
+
+def test_no_kept_drawings_lists_nothing(kept):
+    assert client.get("/api/drawings").json() == []
+
+
+def test_drawing_is_not_kept_when_the_profile_is_refused(kept):
+    r = client.post(
+        "/api/takeoff?keep=1&profile=not-json", files={"file": ("set.pdf", tiny_pdf())}
+    )
+    assert r.status_code == 400
+    assert not kept.exists() or not list(kept.iterdir())
+
+
+def test_page_picture_is_capped_on_its_long_side(kept):
+    import pymupdf
+
+    from embodied_carbon import web
+
+    doc = pymupdf.open()
+    doc.new_page(width=72, height=7200)  # one inch wide, a hundred tall
+    sha = keep(doc.tobytes())
+    png = client.get(f"/api/drawings/{sha}/page/1").content
+    pix = pymupdf.Pixmap(png)
+    assert max(pix.width, pix.height) <= web.PAGE_LONG_SIDE_PX

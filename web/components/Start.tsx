@@ -66,6 +66,9 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
         />
         <Idle stage={stage} pick={() => input.current?.click()} />
       </div>
+      {accounts && (
+        <p className="kept-note">Your PDF is kept with the project, so each number can open the page it came from. Deleting the project deletes the PDF.</p>
+      )}
       {onList && (
         <p className="or-list">
           No drawing set?{" "}
@@ -117,8 +120,8 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
                         {p.name}
                       </button>
                     </td>
-                    <td className="muted">{new Date(p.created_at).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" })}</td>
-                    <td className="r num">{p.total_kg == null ? "–" : (p.total_kg / 1000).toLocaleString("en-CA", { maximumFractionDigits: 1 })}</td>
+                    <td className="muted">{new Date(p.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</td>
+                    <td className="r num">{p.total_kg == null ? "–" : (p.total_kg / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
                     <td className="r">
                       <button className="link quiet-link" disabled={busy} onClick={() => onDelete?.(p.id)}>
                         Delete

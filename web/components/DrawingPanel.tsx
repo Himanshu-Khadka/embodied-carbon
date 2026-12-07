@@ -471,7 +471,7 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
         {w ? (
           <>
             <div>
-              <dt className="tip" data-tip="Measured along the drawn wall lines at the sheet scale. Type a new length to change it.">
+              <dt tabIndex={0} className="tip" data-tip="Measured along the drawn wall lines at the sheet scale. Type a new length to change it.">
                 Length
               </dt>
               <dd>
@@ -512,7 +512,7 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
             </div>
             {w.thickness_mm != null && (
               <div>
-                <dt className="tip" data-tip="Gap between the two drawn faces; the wall type is the closest one in the assemblies schedule.">
+                <dt tabIndex={0} className="tip" data-tip="Gap between the two drawn faces; the wall type is the closest one in the assemblies schedule.">
                   Thickness
                 </dt>
                 <dd>
@@ -521,7 +521,7 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
               </div>
             )}
             <div>
-              <dt className="tip" data-tip="This wall's share of its wall type on this floor, by length.">
+              <dt tabIndex={0} className="tip" data-tip="This wall's share of its wall type on this floor, by length.">
                 Carbon
               </dt>
               <dd>
@@ -532,7 +532,7 @@ function Detail(p: Props & { group: WallGroup; wall?: PlanWall; groupKg: number 
         ) : (
           <>
             <div>
-              <dt className="tip" data-tip="Total length the takeoff counted for this wall type on this floor, with your wall edits.">
+              <dt tabIndex={0} className="tip" data-tip="Total length the takeoff counted for this wall type on this floor, with your wall edits.">
                 Length
               </dt>
               <dd>
