@@ -490,6 +490,19 @@ export function Results({ report: R, jurisdiction = "", limits, countAssumed = f
             </dd>
           </div>
           )}
+          {R.region && R.region.code !== "CA" && (
+            <div>
+              <dt tabIndex={0} className="tip" data-tip="Whose EPD data the carbon factors come from. Change it in Settings, Report defaults.">Carbon factors</dt>
+              <dd>
+                {R.region.name}
+                {R.region.canadian.length > 0 && (
+                  <span tabIndex={0} className="muted small block tip" data-tip={`Canadian factor used for: ${R.region.canadian.map((m) => m.replace(/_/g, " ")).join(", ")}.`}>
+                    {R.region.canadian.length} materials have no factor on file for this region; the Canadian one is used
+                  </span>
+                )}
+              </dd>
+            </div>
+          )}
           <div>
             <dt tabIndex={0} className="tip" data-tip="A1–A3: raw materials, transport to factory and manufacturing. The headline numbers are A1–A3.">Life cycle stages</dt>
             <dd>{R.module}</dd>

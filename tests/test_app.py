@@ -340,3 +340,9 @@ def test_ifc_model_is_read_as_a_material_list(monkeypatch):
     assert client.post("/api/takeoff", files=files).json() == {"kind": "list", "name": "House", "boq": []}
     assert client.post("/api/takeoff", files={"file": ("House.dwg", b"x", "application/octet-stream")}).status_code == 400
 
+
+def test_region_is_one_of_the_three(kept):
+    files = {"file": ("set.pdf", tiny_pdf(), "application/pdf")}
+    assert client.post("/api/takeoff?region=MARS", files=files).status_code == 400
+    assert client.post("/api/takeoff?region=US", files=files).status_code == 200
+

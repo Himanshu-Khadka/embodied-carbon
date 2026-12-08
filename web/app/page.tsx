@@ -173,7 +173,7 @@ export default function Home() {
     const signal = begin();
     setStage({ kind: "reading", file: name, size: 0, since: Date.now() });
     try {
-      await finish(await fetch(`/api/samples/${encodeURIComponent(name)}`, { signal }), { sample: name });
+      await finish(await fetch(`/api/samples/${encodeURIComponent(name)}${prefs.region ? `?region=${prefs.region}` : ""}`, { signal }), { sample: name });
     } catch (e) {
       if (!stopped(e)) setStage({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }

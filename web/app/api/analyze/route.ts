@@ -36,8 +36,10 @@ export async function POST(req: Request) {
   const params = new URLSearchParams();
   if (asked === "rules" || asked === "api") params.set("engine", asked);
   // the account's usual build fills only what the drawings leave open (engine: ranges.apply_profile)
-  const profile = authMode() === "accounts" ? profileOf(await getPrefs(user.id)) : null;
+  const prefs = authMode() === "accounts" ? await getPrefs(user.id) : {};
+  const profile = profileOf(prefs);
   if (profile) params.set("profile", JSON.stringify(profile));
+  if (prefs.region && prefs.region !== "CA") params.set("region", prefs.region); // that region's carbon factors
   // with accounts the engine keeps the PDF, so the saved report can open the page a number came from
   if (authMode() === "accounts" && !isIfc) params.set("keep", "1");
   const query = params.size ? `?${params}` : "";

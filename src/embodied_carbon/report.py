@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pymupdf
 
-from embodied_carbon.envelope import envelope_takeoff
+from embodied_carbon import region
+from embodied_carbon.envelope import FACTORS_DIR, envelope_takeoff
 from embodied_carbon.floors import split_by_floor, storey_name
 from embodied_carbon.fonts import readable
 from embodied_carbon.model_walls import drawn_walls
@@ -29,7 +30,7 @@ from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 25  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 26  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -341,15 +342,27 @@ def pile_list(types, boq):
     return [{k: t[k] for k in keep} | {"row": rows.get(t["id"])} for t in types]
 
 
+def with_region(data):
+    """The report with the region whose carbon factors it used, and the materials
+    that fell back to a Canadian factor because the region has none on file."""
+    code = region.current()
+    local = region.local_keys(FACTORS_DIR)
+    used = {"concrete" if r["material"] == "concrete" else r.get("factor_key") or r["material"] for r in data["boq"]}
+    return data | {"region": {"code": code, "name": region.REGIONS[code],
+                              "canadian": [] if code == "CA" else sorted(used - local)}}
+
+
 def report(pdf_path, use_cache=True, engine="hybrid"):
+    """Uses the carbon factors of the region in force (region.use)."""
     engine = "hybrid" if engine == "api" else engine  # old name
     key = file_hash(pdf_path) + ("" if engine == "rules" else f"-{engine}")
+    key += "" if region.current() == "CA" else f"-{region.current().lower()}"
     cached = CACHE_DIR / f"{key}.json"
     if use_cache and cached.exists():
         data = json.loads(cached.read_text())
         if data.get("version") == VERSION:
             return data | {"cached": True}
-    data = build_report(pdf_path, engine)
+    data = with_region(build_report(pdf_path, engine))
     if any(g["step"] == "api" for g in data["gaps"]):
         return data | {"cached": False}  # the API failed: try it again next time
     CACHE_DIR.mkdir(parents=True, exist_ok=True)

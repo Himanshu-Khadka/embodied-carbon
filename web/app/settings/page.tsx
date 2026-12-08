@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ErrorLine, postJson } from "@/components/AuthForm";
-import { BUILD, JURISDICTIONS, type Limit, type Prefs, readPrefs, ROLES } from "@/lib/prefs";
+import { BUILD, isRegion, JURISDICTIONS, type Limit, type Prefs, readPrefs, REGIONS, ROLES } from "@/lib/prefs";
 import { TopBar } from "@/components/TopBar";
 
 // Settings: one report sheet, one section per topic, each with its own save.
@@ -209,8 +209,10 @@ export default function Settings() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   const place = String(new FormData(e.currentTarget).get("jurisdiction") ?? "").trim();
-                  const { jurisdiction: _old, include_assumed: _was, ...rest } = prefs;
+                  const { jurisdiction: _old, include_assumed: _was, region: _reg, ...rest } = prefs;
                   const next: Prefs = place ? { ...rest, jurisdiction: place } : rest;
+                  const region = new FormData(e.currentTarget).get("region");
+                  if (isRegion(region) && region !== "CA") next.region = region;
                   if (new FormData(e.currentTarget).get("assumed")) next.include_assumed = true;
                   savePrefs(defaults, next);
                 }}
@@ -224,6 +226,17 @@ export default function Settings() {
                     ))}
                   </datalist>
                   <span className="hint">Any place. Its limits come first on the report.</span>
+                </label>
+                <label>
+                  Carbon factors
+                  <select name="region" defaultValue={prefs.region ?? "CA"} key={prefs.region ?? "CA"}>
+                    {Object.entries(REGIONS).map(([code, name]) => (
+                      <option key={code} value={code}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="hint">Whose EPD data new reports use. A material with no factor on file for the region uses the Canadian one, and the report says so.</span>
                 </label>
                 <label className="check">
                   <input name="assumed" type="checkbox" defaultChecked={prefs.include_assumed ?? false} key={String(prefs.include_assumed)} /> Count values that are not on the drawings

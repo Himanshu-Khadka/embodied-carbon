@@ -169,6 +169,8 @@ export interface Report {
   pile_length_m: number;
   pile_length_page?: number | null;
   piles?: PileType[]; // engine version 19 on
+  // whose carbon factors were used, and the materials that fell back to a Canadian one (engine version 26 on)
+  region?: { code: string; name: string; canadian: string[] };
   area_source: string;
   // what the drawing set itself states, to check the measurement against (engine version 24 on)
   area_stated?: { m2: number; page: number; words: string } | null;
