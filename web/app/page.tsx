@@ -191,7 +191,7 @@ export default function Home() {
   const pdf = report && pdfAt(report); // the drawing set itself, when it is on file
   return (
     <>
-      <TopBar place="reports" user={user}>
+      <TopBar place="reports" user={user} title={report ? undefined : "Reports"}>
         {report && pdf && (
           <a className="file link" href={pdf} target="_blank" rel="noopener" title={`Open ${report.name} (PDF)`}>
             {report.name}

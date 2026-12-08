@@ -350,6 +350,16 @@ export function Results({ report: R, jurisdiction = "", limits, countAssumed = f
         </button>
       </div>
       <h1>{name}</h1>
+      <nav className="jump no-print" aria-label="Sections of this report">
+        {!isList && open.length > 0 && <a href="#open">To confirm</a>}
+        <a href="#carbon">Carbon</a>
+        {(!isList || area > 0) && <a href="#limits">Limits</a>}
+        {stages && <a href="#stages">Stages</a>}
+        {R.swaps.length > 0 && <a href="#swaps">Swaps</a>}
+        {!isList && (R.piles?.length ?? 0) > 0 && <a href="#piles">Piles</a>}
+        {!isList && <a href="#check">Set check</a>}
+        <a href="#materials">Materials</a>
+      </nav>
 
       <div ref={headRef}>
       <dl className="kpis">
@@ -632,7 +642,7 @@ export function Results({ report: R, jurisdiction = "", limits, countAssumed = f
         />
       )}
 
-      <section>
+      <section id="carbon">
         <h2>Embodied carbon</h2>
         {!isList && (
         <FloorSlider
@@ -707,7 +717,7 @@ export function Results({ report: R, jurisdiction = "", limits, countAssumed = f
       {stages && R.stages && <StagesTable stages={R.stages} lines={stages} area={area} on={stagesOn} onToggle={toggleStage} />}
 
       {R.swaps.length > 0 && (
-        <section>
+        <section id="swaps">
           <h2>Material swaps</h2>
           <p className="muted small">
             Worked out on this design&apos;s own quantities, for products the drawings name and where the drawings allow the swap.
@@ -792,7 +802,7 @@ export function Results({ report: R, jurisdiction = "", limits, countAssumed = f
       <PileTable report={R} edits={pileEdits} kg={s.kg} onEdit={editPiles} onPage={showPage} />
 
       {!isList && R.sheets.length > 0 && (
-        <section>
+        <section id="check">
           <h2>Drawing set check</h2>
           <p>
             <b className="num">{sheets.used.length}</b> of <b className="num">{R.sheets.length}</b> sheets feed a number in this report. {R.not_counted.length > 0 && `${R.not_counted.length} drawn layers have no carbon factor on file and are listed under Method and sources.`}

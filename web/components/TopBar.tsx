@@ -8,7 +8,19 @@ import { useEffect, useState } from "react";
 
 export type Place = "reports" | "api" | "settings";
 
-export function TopBar({ place, user, children }: { place?: Place; user?: string | null; children?: React.ReactNode }) {
+// One 1.5 px stroke for every icon in the rail.
+const ICONS: Record<Place, React.ReactNode> = {
+  reports: <path d="M4 2.5h6l3 3V15.5H4zM10 2.5v3h3M6.5 9h5M6.5 12h5" />,
+  api: <path d="M6.5 5 3 9l3.5 4M11.5 5 15 9l-3.5 4" />,
+  settings: <path d="M3 5.5h7M13 5.5h2M3 12.5h2M8 12.5h7M10 3.5v4h3v-4zM5 10.5v4h3v-4z" />,
+};
+const Icon = ({ of }: { of: Place }) => (
+  <svg className="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+    {ICONS[of]}
+  </svg>
+);
+
+export function TopBar({ place, user, title, children }: { place?: Place; user?: string | null; title?: string; children?: React.ReactNode }) {
   // pages that already asked who is signed in pass `user`; the rest ask here
   const [fetched, setFetched] = useState<string | null>(null);
   const asked = user !== undefined;
@@ -30,19 +42,25 @@ export function TopBar({ place, user, children }: { place?: Place; user?: string
         </Link>
         <nav className="places" aria-label="Main">
           <Link href="/" aria-current={place === "reports" ? "page" : undefined}>
+            <Icon of="reports" />
             Reports
           </Link>
           <Link href="/developers" aria-current={place === "api" ? "page" : undefined}>
+            <Icon of="api" />
             API
           </Link>
           {me && (
             <Link href="/settings" aria-current={place === "settings" ? "page" : undefined}>
+              <Icon of="settings" />
               Settings
             </Link>
           )}
         </nav>
         {me && (
           <div className="account">
+            <span className="avatar" aria-hidden>
+              {me.trim().charAt(0).toUpperCase()}
+            </span>
             <span className="who" title={`Signed in as ${me}`}>
               {me}
             </span>
@@ -55,7 +73,12 @@ export function TopBar({ place, user, children }: { place?: Place; user?: string
           </div>
         )}
       </div>
-      {children && <div className="workbar">{children}</div>}
+      {(children || title) && (
+        <div className="workbar">
+          {title && <p className="workbar-title">{title}</p>}
+          {children}
+        </div>
+      )}
     </header>
   );
 }

@@ -116,7 +116,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
   );
 
   return (
-    <section ref={ref} style={{ scrollMarginTop: 24 }}>
+    <section ref={ref} id="materials">
       <div className="bar-head">
         <h2>Materials</h2>
         {p.floor && (
