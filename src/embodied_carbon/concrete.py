@@ -4,7 +4,6 @@ Measures the grade beam and slab on the foundation plan from vector
 geometry, reads their depths from the plan notes, and returns volumes.
 """
 
-import csv
 import re
 import sys
 from functools import cache
@@ -14,6 +13,7 @@ import pymupdf
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
+from embodied_carbon import region
 from embodied_carbon.intake import index_sheets
 
 PT_TO_MM = 25.4 / 72  # one PDF point on paper, in mm
@@ -287,8 +287,8 @@ def mix_spec(doc, use):
 
 
 def load_factors(path=FACTORS_CSV):
-    with open(path, newline="") as f:
-        return list(csv.DictReader(f))
+    """The mix table; a region with its own table uses that one whole (its classes differ)."""
+    return region.rows(region.overlay(path) or path)
 
 
 def match_factor(factors, spec):
@@ -308,6 +308,11 @@ def match_factor(factors, spec):
     generic = [row for row in candidates if not row["exposure"]]
     if generic:
         return generic[0]
+    if region.current() != "CA":  # other regions class concrete differently: the first plain mix strong enough
+        plain = sorted((r for r in factors if r["fly_ash_pct"] in ("0", "")), key=lambda r: int(r["strength_mpa"]))
+        plain = [r for r in plain if r["air"] == spec["air"]] or plain  # air-entrained where the table splits it
+        if plain:
+            return next((r for r in plain if int(r["strength_mpa"]) >= spec["strength_mpa"]), plain[-1])
     raise ValueError(f"no carbon factor for {spec}")
 
 

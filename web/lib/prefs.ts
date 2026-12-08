@@ -35,7 +35,13 @@ export const Limit = z.object({
 });
 export type Limit = z.infer<typeof Limit>;
 
+/** Regions the engine has carbon factors for (src/embodied_carbon/region.py). */
+export const REGIONS = { CA: "Canada", US: "United States", EU: "Europe" } as const;
+export type Region = keyof typeof REGIONS;
+export const isRegion = (v: unknown): v is Region => typeof v === "string" && v in REGIONS;
+
 export const Prefs = z.object({
+  region: z.enum(["CA", "US", "EU"]).optional(), // whose EPD data new reports use; Canada when unset
   jurisdiction: z.string().trim().max(60).optional(), // pre-fills the report's jurisdiction; any place, not only the listed ones
   pile_length_m: z.number().min(1).max(30).optional(), // default screw pile length when drawings leave it open
   pile_helices: z.number().int().min(1).max(4).optional(), // helix plates per pile, likewise

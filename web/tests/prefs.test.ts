@@ -17,6 +17,11 @@ describe("the builder's usual build", () => {
     expect(profileOf({ jurisdiction: "Texas", limits: [] })).toBeNull();
   });
 
+  it("keeps a region the engine has factors for and drops any other", () => {
+    expect(readPrefs(JSON.stringify({ region: "US" }))).toEqual({ region: "US" });
+    expect(readPrefs(JSON.stringify({ region: "MARS" }))).toEqual({});
+  });
+
   it("drops stored defaults that name a product the engine does not know", () => {
     expect(readPrefs(JSON.stringify({ build: { roofing: "gold_leaf" } }))).toEqual({});
     expect(readPrefs(JSON.stringify({ jurisdiction: "Bavaria", build: { roofing: "steel_roofing" } }))).toEqual({ jurisdiction: "Bavaria", build: { roofing: "steel_roofing" } });

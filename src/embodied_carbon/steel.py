@@ -5,7 +5,6 @@ Bar sizes, spacings, laps and cover come from the structural notes
 slab outlines. Pile count and loads are read from the foundation plan.
 """
 
-import csv
 import math
 import re
 import sys
@@ -13,6 +12,7 @@ from pathlib import Path
 
 import pymupdf
 
+from embodied_carbon import region
 from embodied_carbon.concrete import (
     PT_TO_MM,
     concrete_outline,
@@ -284,8 +284,10 @@ def pile_takeoff(doc, pdf_path, notes, found, sizes=None):
 
 
 def load_factors(path=FACTORS_CSV):
-    with open(path, newline="") as f:
-        return {row["material"]: row for row in csv.DictReader(f)}
+    factors = {row["material"]: row for row in region.rows(path)}
+    if local := region.overlay(path):
+        factors.update({row["material"]: row for row in region.rows(local)})
+    return factors
 
 
 def pile_sizes(pdf_path, pile_length=None, helix_mm=None):

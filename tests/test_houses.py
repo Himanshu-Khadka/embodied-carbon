@@ -161,7 +161,7 @@ def test_report_carries_stated_area_and_dwellings():
     from embodied_carbon.report import VERSION, build_report
 
     data = build_report(drawings("AB_ADU_01"), "rules")
-    assert data["version"] == VERSION == 25
+    assert data["version"] == VERSION == 26
     assert data["area_stated"] == {"m2": 72.87, "page": 10, "words": "GROSS AREA (m2) TOTAL (m2): 72.87"}
     assert data["dwellings"] == {"n": 1, "page": 2, "words": "NUMBER OF UNITS 1"}
     assert all(("ask" in row) == (row["status"] == "assumed") for row in data["boq"])

@@ -21,6 +21,7 @@ import pymupdf
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from embodied_carbon import region as regions
 from embodied_carbon.ranges import apply_pile_sizes, apply_profile
 from embodied_carbon.report import CACHE_DIR, VERSION, file_hash, report
 
@@ -119,6 +120,13 @@ def with_profile(data, profile, piles=""):
     return data
 
 
+def in_region(code):
+    """The region whose carbon factors this request uses (CA, US or EU)."""
+    if code not in regions.REGIONS:
+        raise HTTPException(400, f"region must be one of {', '.join(regions.REGIONS)}")
+    return regions.use(code)
+
+
 def check_engine(engine):
     if engine not in ENGINES:
         raise HTTPException(400, f"engine must be one of {', '.join(ENGINES)}")
@@ -132,9 +140,10 @@ def sample_path(name):
 
 
 @app.get("/api/samples/{name}")
-def sample(name: str, engine: str = "hybrid", profile: str = "", piles: str = ""):
+def sample(name: str, engine: str = "hybrid", profile: str = "", piles: str = "", region: str = "CA"):
     check_engine(engine)
-    return with_profile(report(sample_path(name), engine=engine), profile, piles)
+    with in_region(region):
+        return with_profile(report(sample_path(name), engine=engine), profile, piles)
 
 
 @app.get("/api/samples/{name}/pdf")
@@ -229,12 +238,18 @@ def takeoff(
     profile: str = "",
     piles: str = "",
     keep: bool = False,
+    region: str = "CA",
 ):
     """engine=hybrid (default): vector rules (+ wall model if installed),
     then Claude reads only what the rules couldn't (needs ANTHROPIC_API_KEY;
     without it, plain rules). engine=rules: never call Claude.
     keep=1: keep the PDF (see DRAWINGS_DIR); the answer carries its file_sha."""
     check_engine(engine)
+    with in_region(region):
+        return read_upload(file, engine, profile, piles, keep)
+
+
+def read_upload(file, engine, profile, piles, keep):
     kind = Path(file.filename or "").suffix.lower()
     if kind not in (".pdf", ".ifc"):
         raise HTTPException(400, "upload a PDF drawing set or an IFC model")

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pymupdf
 
-from embodied_carbon import ocr, piles
+from embodied_carbon import ocr, piles, region
 from embodied_carbon.assemblies import read_assemblies
 from embodied_carbon.concrete import concrete_takeoff
 from embodied_carbon.intake import find_sheet, floor_plans, index_sheets
@@ -233,6 +233,8 @@ def load_factors(folder=FACTORS_DIR):
     for name in ("materials.csv", "steel.csv"):
         with open(folder / name, newline="") as f:
             factors.update({row["material"]: row for row in csv.DictReader(f)})
+        if local := region.overlay(folder / name):  # the region's own EPD wins, row by row
+            factors.update({row["material"]: row for row in region.rows(local)})
     return factors
 
 
