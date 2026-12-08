@@ -11,6 +11,7 @@ let server: Server;
 let pem = "";
 let url = "";
 let seen: Record<string, string | string[] | undefined> = {};
+let got = "";
 
 beforeAll(async () => {
   const dir = mkdtempSync(join(tmpdir(), "engine-tls-"));
@@ -22,8 +23,12 @@ beforeAll(async () => {
   pem = readFileSync(join(dir, "c.pem"), "utf8");
   server = createServer({ key: readFileSync(join(dir, "k.pem")), cert: pem }, (req, res) => {
     seen = req.headers;
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ ok: true }));
+    got = "";
+    req.on("data", (c: Buffer) => (got += c.toString("latin1")));
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ ok: true }));
+    });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const addr = server.address();
@@ -49,6 +54,17 @@ describe("encrypted engine link", () => {
     vi.stubEnv("ENGINE_URL", url);
     vi.stubEnv("ENGINE_CA", Buffer.from(pem).toString("base64"));
     expect((await engine("/api/health")).status).toBe(200);
+  });
+
+  it("sends a form upload over the pinned link", async () => {
+    vi.stubEnv("ENGINE_URL", url);
+    vi.stubEnv("ENGINE_CA", pem);
+    const body = new FormData();
+    body.append("file", new File(["%PDF-1.7 drawing"], "set.pdf"));
+    expect((await engine("/api/takeoff", { method: "POST", body })).status).toBe(200);
+    expect(String(seen["content-type"])).toMatch(/^multipart\/form-data; boundary=/);
+    expect(got).toContain('filename="set.pdf"');
+    expect(got).toContain("%PDF-1.7 drawing");
   });
 
   it("refuses an engine whose certificate is not the pinned one", async () => {
