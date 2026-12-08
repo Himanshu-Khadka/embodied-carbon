@@ -31,7 +31,7 @@ export function Loading({ stage, onCancel }: { stage: Stage; onCancel?: () => vo
 
   return (
     <div className="loading" aria-live="polite" aria-busy="true">
-      <h1>Reading {stage.file.replace(/\.pdf$/i, "").replace(/_/g, " ")}</h1>
+      <h1>Reading {stage.file.replace(/\.(pdf|ifc)$/i, "").replace(/_/g, " ")}</h1>
 
       <ol className="load-steps">
         <li className={uploading ? "now" : "done"}>

@@ -23,11 +23,12 @@ export async function POST(req: Request) {
     return fail(400, "upload a PDF drawing set");
   }
   const file = form.get("file");
-  if (!(file instanceof File) || !file.name.toLowerCase().endsWith(".pdf"))
-    return fail(400, "upload a PDF drawing set");
+  const isIfc = file instanceof File && file.name.toLowerCase().endsWith(".ifc"); // a BIM model, read as a material list
+  if (!(file instanceof File) || !(isIfc || file.name.toLowerCase().endsWith(".pdf")))
+    return fail(400, "upload a PDF drawing set or an IFC model");
   if (file.size > MAX_BYTES) return fail(413, "this PDF is over 150 MB; split the set and try again");
-  const head = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
-  if (head !== "%PDF-") return fail(422, "could not read this drawing set: the file is not a PDF");
+  const head = new TextDecoder().decode(await file.slice(0, 12).arrayBuffer());
+  if (!head.startsWith(isIfc ? "ISO-10303-21" : "%PDF-")) return fail(422, `could not read this file: it is not ${isIfc ? "an IFC model" : "a PDF"}`);
 
   // One mode by default: the engine runs the drawing rules and asks AI only where they leave a gap.
   // ?engine=rules|api still forces one path (for testing).
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
   const profile = authMode() === "accounts" ? profileOf(await getPrefs(user.id)) : null;
   if (profile) params.set("profile", JSON.stringify(profile));
   // with accounts the engine keeps the PDF, so the saved report can open the page a number came from
-  if (authMode() === "accounts") params.set("keep", "1");
+  if (authMode() === "accounts" && !isIfc) params.set("keep", "1");
   const query = params.size ? `?${params}` : "";
   const body = new FormData();
   body.append("file", file, file.name);

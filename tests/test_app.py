@@ -331,3 +331,12 @@ def test_tag_is_found_when_the_words_are_not(kept):
     assert find(q="NO SUCH WORDS") == [] and find() == []
     assert client.get(f"/api/drawings/{sha}/find/2", params={"q": "W2"}).status_code == 404
 
+
+def test_ifc_model_is_read_as_a_material_list(monkeypatch):
+    from embodied_carbon import ifc
+
+    monkeypatch.setattr(ifc, "report_ifc", lambda path: {"kind": "list", "name": path.stem, "boq": []})
+    files = {"file": ("House.ifc", b"ISO-10303-21;", "application/octet-stream")}
+    assert client.post("/api/takeoff", files=files).json() == {"kind": "list", "name": "House", "boq": []}
+    assert client.post("/api/takeoff", files={"file": ("House.dwg", b"x", "application/octet-stream")}).status_code == 400
+

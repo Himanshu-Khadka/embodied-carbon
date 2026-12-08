@@ -85,9 +85,9 @@ export default function Home() {
   }
 
   async function analyze(file: File) {
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
+    if (!/\.(pdf|ifc)$/i.test(file.name)) {
       setReport(null);
-      return setStage({ kind: "error", message: `${file.name} is not a PDF. Upload the drawing set as one PDF file.` });
+      return setStage({ kind: "error", message: `${file.name} is not a PDF or an IFC model. Upload the drawing set as one PDF, or the model as one IFC file.` });
     }
     if (file.size > MAX_BYTES) {
       setReport(null);
@@ -220,7 +220,7 @@ export default function Home() {
             <input
               ref={picker}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,.ifc"
               className="sr-only"
               tabIndex={-1}
               onChange={(e) => {
