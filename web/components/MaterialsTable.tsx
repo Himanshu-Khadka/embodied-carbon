@@ -14,6 +14,7 @@ import type { Report } from "@/lib/types";
 import { kgPer, shownUnit, toShown } from "@/lib/units";
 import { QtyInput } from "./QtyInput";
 import { PageLinks } from "./SourcePage";
+import { Sign } from "./Sign";
 import { type Find, findFor } from "@/lib/source";
 
 const cite = (x: { sheet: string; page?: number }) => (x.page ? `${x.sheet ? `${x.sheet} ` : ""}p.${x.page}` : x.sheet);
@@ -209,7 +210,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <b>{fmt(g.kg)}</b>
                 </td>
                 <td className="r num">{fmt((100 * g.kg) / (p.total || 1), 1)}%</td>
-                <td className="small">{g.assumed > 0 ? <span className="st assumed">{g.assumed} assumed</span> : <span className="muted">{R.kind === "list" ? "as entered" : "all from drawings"}</span>}</td>
+                <td className="small">{g.assumed > 0 ? <span className="st assumed"><Sign kind="assumed" /> {g.assumed} to confirm</span> : <span className="muted">{R.kind === "list" ? "as entered" : "all from drawings"}</span>}</td>
               </tr>
               {isUnfolded(g.id) && g.idx.map((i) => {
             const r = R.boq[i];
@@ -240,7 +241,9 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <td className="r num muted">{fmt((100 * p.kg[i]) / (p.total || 1), 1)}%</td>
                   <td className="small src-cell">
                     <button className="audit" title={r.status === "assumed" ? why(r) : undefined} aria-expanded={isOpen} onClick={() => toggle(i)}>
-                      <span className={`st ${shownStatus(r.status, p.backing?.[i])}`}>{shownStatus(r.status, p.backing?.[i])}</span>
+                      <span className={`st ${shownStatus(r.status, p.backing?.[i])}`}>
+                        <Sign kind={shownStatus(r.status, p.backing?.[i])} /> {shownStatus(r.status, p.backing?.[i])}
+                      </span>
                       {r.by === "ai" && <span className="by-ai">AI</span>}
                       {r.status === "assumed" ? (
                         <span className="why">{why(r)}</span>

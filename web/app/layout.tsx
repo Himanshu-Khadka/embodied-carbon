@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
-// IBM Plex (SIL Open Font License: free for commercial use), bundled so the CSP can stay font-src 'self'
-import "@fontsource/ibm-plex-sans/latin-400.css";
-import "@fontsource/ibm-plex-sans/latin-400-italic.css";
-import "@fontsource/ibm-plex-sans/latin-500.css";
-import "@fontsource/ibm-plex-sans/latin-600.css";
-import "@fontsource/ibm-plex-sans/latin-700.css";
+// Barlow and IBM Plex Mono (SIL Open Font License: free for commercial use), bundled so the CSP can stay font-src 'self'
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-400-italic.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow-semi-condensed/latin-500.css";
+import "@fontsource/barlow-semi-condensed/latin-600.css";
+import "@fontsource/barlow-semi-condensed/latin-700.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./globals.css";

@@ -55,7 +55,7 @@ export function TargetsTable({ results, jurisdiction }: Props) {
                 <td className={`r nowrap ${r.meets == null ? "muted" : r.meets ? "good" : "bad"}`}>{resultText(r)}</td>
                 <td className="small">
                   {t.own ? (
-                    <a href={t.source.url}>Your limit</a>
+                    <a className="link" href={t.source.url}>Your limit</a>
                   ) : (
                     <a href={t.source.url} target="_blank" rel="noopener noreferrer" className="tip tip-below" data-tip={`${t.source.title}. Read ${t.source.checked}.`}>
                       {t.source.section}
@@ -69,7 +69,7 @@ export function TargetsTable({ results, jurisdiction }: Props) {
       </table>
       <p className="muted small">
         {local.length === 0 && jurisdiction ? `No limit on file for ${jurisdiction}; these are shown for reference. ` : ""}
-        Cities divide by heated floor area: set Floor area above if yours differs. <a href="/settings#limits">Add your own limit</a> for any city, country or client.
+        Cities divide by heated floor area: set Floor area above if yours differs. <a className="link" href="/settings#limits">Add your own limit</a> for any city, country or client.
       </p>
     </section>
   );

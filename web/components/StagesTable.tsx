@@ -73,7 +73,7 @@ export function StagesTable({ stages, lines, area, on, onToggle }: Props) {
         <tfoot>
           <tr>
             <td />
-            <td className="code">{on.size === lines.length ? "A1–C4" : "Ticked"}</td>
+            <td className="code">{on.size === lines.length ? "A1–C4" : "Counted"}</td>
             <td>{on.size === lines.length ? "Whole life" : lines.filter((s) => on.has(s.id)).map((s) => s.id.replace("-", "–")).join(", ")}</td>
             <td className="r num">
               <b>{fmt(total)}</b>

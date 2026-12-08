@@ -24,6 +24,7 @@ import { FinalReport } from "./FinalReport";
 import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
 import { OpenItems } from "./OpenItems";
+import { Sign } from "./Sign";
 import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
 import { StagesTable } from "./StagesTable";
@@ -65,8 +66,8 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
   const [floorIx, setFloorIx] = useState(0); // 0 = whole house
   const tableRef = useRef<HTMLElement>(null);
   // drawing panel: the plan shown, the wall picked, wall lengths and products the user changed
-  // open beside the report on a wide screen; under 1400 px it is a drawer the reader opens (see globals.css)
-  const [panel, setPanel] = useState(() => R.plans.length > 0 && (typeof window === "undefined" || window.matchMedia("(min-width: 1400px)").matches));
+  // open beside the report on a wide screen; under 1640 px it is a drawer the reader opens (see globals.css)
+  const [panel, setPanel] = useState(() => R.plans.length > 0 && (typeof window === "undefined" || window.matchMedia("(min-width: 1640px)").matches));
   const [planIx, setPlanIx] = useState(0);
   const [drawPick, setDrawPick] = useState<DrawingPick | null>(null);
   // page of the set shown in place of the plan, and the row's words to mark on it
@@ -342,7 +343,6 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
           Final report
         </button>
       </div>
-      <p className="eyebrow">Embodied carbon report</p>
       <h1>{name}</h1>
 
       <div ref={headRef}>
@@ -390,20 +390,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
           <dd className="kpi-value">
             <b className={flash} key={`n${Math.round(pct(by.assumed))}`}>{fmt(100 - pct(by.assumed))}</b> <span className="unit">%</span>
           </dd>
-          <dd className="kpi-sub">
-            <span className="meter" aria-hidden>
-              <i style={{ width: `${pct(by.drawings)}%` }} />
-              <i className="yours" style={{ width: `${pct(by.yours)}%` }} />
-            </span>
-            {isList ? `${fmt(pct(by.assumed))}% assumed` : `${fmt(pct(by.drawings))}% drawings${by.yours > 0 ? `, ${fmt(pct(by.yours))}% yours` : ""}`}
-          </dd>
-          {!isList && open.some((o) => !o.done) && (
-            <dd className="kpi-sub no-print">
-              <a className="link" href="#open">
-                {fmt(pct(by.assumed))}% assumed: confirm {open.filter((o) => !o.done).length}
-              </a>
-            </dd>
-          )}
+          <dd className="kpi-sub">{isList ? `${fmt(pct(by.assumed))}% used a default` : "from the drawings or your answers"}</dd>
         </div>
         {wholeLife != null && (
           <div className="kpi">
@@ -417,6 +404,35 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
           </div>
         )}
       </dl>
+      {!isList && (
+        <div className="vouch">
+          <div className="vouch-bar" role="img" aria-label={`${fmt(pct(by.drawings))}% from the drawings, ${fmt(pct(by.yours))}% your answers, ${fmt(pct(by.assumed))}% still to confirm`}>
+            <i className="seg-drawn" style={{ width: `${pct(by.drawings)}%` }} />
+            <i className="seg-yours" style={{ width: `${pct(by.yours)}%` }} />
+            <i className="seg-open" style={{ width: `${pct(by.assumed)}%` }} />
+          </div>
+          <ul className="vouch-key">
+            <li>
+              <Sign kind="measured" /> From the drawings <b>{fmt(pct(by.drawings))}%</b>
+            </li>
+            <li>
+              <Sign kind="confirmed" /> Your answers <b>{fmt(pct(by.yours))}%</b>
+            </li>
+            <li>
+              <Sign kind="assumed" />
+              {open.some((o) => !o.done) ? (
+                <a className="link no-print-link" href="#open">
+                  Still to confirm
+                </a>
+              ) : (
+                "Still to confirm"
+              )}{" "}
+              <b>{fmt(pct(by.assumed))}%</b>
+              {open.some((o) => !o.done) && <span className="muted">{open.filter((o) => !o.done).length} values</span>}
+            </li>
+          </ul>
+        </div>
+      )}
       <div className={`head${panel ? " no-thumb" : ""}`}>
         <dl className="facts">
           <div>

@@ -5,6 +5,7 @@ import { fmt } from "@/lib/format";
 import { note, tidy } from "@/lib/text";
 import type { Report } from "@/lib/types";
 import type { Choice, Picks } from "@/lib/walls";
+import { Sign } from "./Sign";
 
 // What the drawing set leaves open, for the builder to confirm or change.
 // A confirmed value is the builder's own, so it no longer counts as assumed.
@@ -53,7 +54,7 @@ export function OpenItems({ report: R, items, total, choices, picks, confirmed, 
             return (
               <tr key={o.key} className={o.done ? "off" : ""}>
                 <td>
-                  {note(o.question)}
+                  <Sign kind={o.done ? "confirmed" : "assumed"} /> {note(o.question)}
                   <span className="muted small block">
                     <button className="link" onClick={() => onRows(o.rows)}>
                       {tidy(first.item)}
