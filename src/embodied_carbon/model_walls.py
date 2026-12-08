@@ -9,7 +9,8 @@ lines (or a strip filled solid), running on for a while.
 
 On a grid of about 10 mm:
 1. ink = the plan's heavier solid lines (not hatching, furniture or dashed
-   hidden lines), plus solid dark fills;
+   hidden lines), plus solid dark fills, plus the grey wall faces of units
+   drawn in halftone because they repeat Unit 1;
 2. a cell is in a wall when, along a row (or column), paper runs from heavy
    ink to heavy ink across no more than the widest wall;
 3. those strips are kept only where they run on for 300 mm or more along
@@ -25,6 +26,7 @@ import numpy as np
 import pymupdf
 from shapely.geometry import Polygon
 
+from embodied_carbon.partitions import halftone_faces
 from embodied_carbon.wallnet import drawing_segments
 from embodied_carbon.walls import BLACK, wall_stroke
 
@@ -38,8 +40,9 @@ OUTSIDE_MM = 350  # strips this close inside the outline belong to the outside w
 MAX_CELLS = 4_000_000  # keep the grid small on huge sheets
 
 
-def _ink(page, stroke, mm_per_pt, cell_pt, origin, shape):
-    """Raster of heavy solid ink (lines and dark fills) around the plan."""
+def _ink(page, stroke, mm_per_pt, cell_pt, origin, shape, halftone=()):
+    """Raster of heavy solid ink (lines and dark fills) around the plan,
+    plus the grey wall faces of repeat units."""
     import cv2
 
     h, w = shape
@@ -76,6 +79,8 @@ def _ink(page, stroke, mm_per_pt, cell_pt, origin, shape):
         if filled and len(segs) >= 3:
             poly = np.array([px(a) for a, _ in segs], np.int32)
             cv2.fillPoly(ink, [poly], 1)
+    for a, b in halftone:
+        cv2.line(ink, px(a), px(b), 1, 1)
     return ink
 
 
@@ -121,8 +126,9 @@ def _strips(mask, along_rows, min_run, cell_mm):
     return rects
 
 
-def model_walls(page, outline_pt, stroke, mm_per_pt):
-    """Interior wall rectangles in PDF points: [(x0, y0, x1, y1, thickness_mm)]."""
+def model_walls(page, outline_pt, stroke, mm_per_pt, halftone=()):
+    """Interior wall rectangles in PDF points: [(x0, y0, x1, y1, thickness_mm)].
+    `halftone`: grey wall faces of repeat units (partitions.halftone_faces)."""
     try:
         import cv2  # noqa: F401
     except ImportError:  # the engine still runs without OpenCV; the 3D uses the takeoff's walls
@@ -144,7 +150,7 @@ def model_walls(page, outline_pt, stroke, mm_per_pt):
         w, h = int(math.ceil(w / f)), int(math.ceil(h / f))
     cell_mm = cell_pt * mm_per_pt
     # drawing coordinates are unrotated page space; so is the outline
-    ink = _ink(page, stroke, mm_per_pt, cell_pt, (bx0, by0), (h, w))
+    ink = _ink(page, stroke, mm_per_pt, cell_pt, (bx0, by0), (h, w), halftone)
     import cv2
 
     max_cells = int(MAX_WALL_MM / cell_mm)
@@ -196,11 +202,13 @@ def drawn_walls(page, outline_pt, perimeter_m):
     length_pt = sum(math.dist(a, b) for a, b in zip(pts, pts[1:] + pts[:1]))
     if not length_pt or not perimeter_m:
         return []
+    mm_per_pt = perimeter_m * 1000 / length_pt
     try:
         stroke = wall_stroke(page)
-    except ValueError:
-        stroke = 0.5
+        halftone = halftone_faces(page, stroke, mm_per_pt)
+    except ValueError:  # no wall pen (hatched walls): no repeat units to tell by it
+        stroke, halftone = 0.5, []
     try:
-        return model_walls(page, pts, stroke, perimeter_m * 1000 / length_pt)
+        return model_walls(page, pts, stroke, mm_per_pt, halftone)
     except Exception:  # a picture aid: a failure here must not lose the takeoff
         return []
