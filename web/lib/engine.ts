@@ -8,7 +8,7 @@
 //               the drawings or the token, or pretend to be the engine.
 
 import { randomUUID } from "node:crypto";
-import { Agent } from "undici";
+import { request } from "node:https";
 import { log } from "@/lib/log";
 
 const TIMEOUT_MS = 5 * 60 * 1000; // a new set takes ~20 s; big sets longer
@@ -30,17 +30,27 @@ export function engineCa(raw = process.env.ENGINE_CA): string | null {
   return pem.replace(/\\n/g, "\n"); // hosts that store env on one line keep \n as two characters
 }
 
-let agent: { ca: string; dispatcher: Agent } | null = null;
-
-function dispatcher(): Agent | undefined {
-  const ca = engineCa();
-  if (!ca) return undefined;
-  if (agent?.ca !== ca)
-    agent = {
-      ca,
-      dispatcher: new Agent({ connect: { ca }, headersTimeout: TIMEOUT_MS, bodyTimeout: TIMEOUT_MS }),
-    };
-  return agent.dispatcher;
+/** fetch() over HTTPS that trusts only `ca`. Plain node:https, so it works on every Node version
+ *  (a dispatcher from the undici package breaks whenever Node bundles a different undici). */
+async function pinnedFetch(url: string, init: RequestInit, ca: string): Promise<Response> {
+  const sent = new Request(url, init); // serialises a form upload and names its boundary
+  const body = sent.body ? Buffer.from(await sent.arrayBuffer()) : undefined;
+  return new Promise((resolve, reject) => {
+    const req = request(url, { method: sent.method, headers: Object.fromEntries(sent.headers), ca, signal: sent.signal }, (res) => {
+      const status = res.statusCode ?? 502;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          res.on("data", (chunk: Buffer) => c.enqueue(chunk));
+          res.on("end", () => c.close());
+          res.on("error", (e) => c.error(e));
+        },
+        cancel: () => void res.destroy(),
+      });
+      resolve(new Response([204, 304].includes(status) ? null : stream, { status, headers: { "content-type": res.headers["content-type"] ?? "application/json" } }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
 }
 
 let warned = false;
@@ -59,20 +69,16 @@ export async function engine(path: string, init: RequestInit = {}): Promise<Resp
   const start = Date.now();
   warnIfPlain(url);
   let res: Response;
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const headers = new Headers(init.headers);
     if (process.env.ENGINE_TOKEN) headers.set("X-Engine-Token", process.env.ENGINE_TOKEN);
     headers.set("X-Request-Id", rid);
-    res = await fetch(url, {
-      ...init,
-      headers,
-      cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      // Node's fetch is undici; this pins the engine's own certificate for this call only
-      ...({ dispatcher: dispatcher() } as object),
-    });
+    const ca = engineCa();
+    const sent: RequestInit = { ...init, headers, cache: "no-store", signal };
+    res = ca ? await pinnedFetch(url, sent, ca) : await fetch(url, sent);
   } catch (e) {
-    const timeout = e instanceof Error && e.name === "TimeoutError";
+    const timeout = signal.aborted;
     log.error("engine call failed", { rid, path, ms: Date.now() - start, error: e, cause: (e as { cause?: unknown })?.cause });
     const why = timeout ? "took too long" : "is not reachable";
     return fail(502, `The carbon engine ${why}. Start it with: uv run python -m embodied_carbon.serve`);
