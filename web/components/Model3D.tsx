@@ -769,7 +769,9 @@ export function Model3D(p: Props) {
     const elCol = new Map(ELEMENTS.map((e) => [e.id, token(cssVar(elementColor(e)), "#cccccc")]));
     const placed = model.parts.some((x) => x.kind === "opening" && !x.interior);
     for (const { mesh, part, extra } of t.meshes.values()) {
-      const vis = visible(part);
+      // in the real look the ground covers the grade beam and the piles: hidden, so the pointer does not find them through it
+      const buried = lookMode && (part.kind === "piles" || (part.kind === "slab" && !!part.hole));
+      const vis = visible(part) && !buried;
       mesh.visible = vis;
       for (const x of extra) x.visible = vis;
       const d = info.get(part.id)!;
