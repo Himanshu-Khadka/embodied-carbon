@@ -165,6 +165,9 @@ export interface Report {
   pile_length_page?: number | null;
   piles?: PileType[]; // engine version 19 on
   area_source: string;
+  // what the drawing set itself states, to check the measurement against (engine version 24 on)
+  area_stated?: { m2: number; page: number; words: string } | null;
+  dwellings?: { n: number; page: number; words?: string } | null;
   sheets: { sheet_no: string; title: string; page: number }[];
   categories: Record<string, number>;
   boq: BoqRow[];

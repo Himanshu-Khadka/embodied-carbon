@@ -67,6 +67,9 @@ describe("dwellings", () => {
     expect(dwellings("", "Rowhouse02")).toEqual({ n: 1, from: "default" });
     expect(dwellings("3", "ON_Sixplex")).toEqual({ n: 3, from: "entered" });
     expect(dwellings("", "ON_Sixplex")).toEqual({ n: 6, from: "name" });
+    // what the drawings state beats the file name; what the reader types beats both
+    expect(dwellings("", "AB_Rowhouse_01", { n: 4, page: 2 })).toEqual({ n: 4, from: "drawings", page: 2 });
+    expect(dwellings("3", "AB_Rowhouse_01", { n: 4, page: 2 })).toEqual({ n: 3, from: "entered" });
   });
 });
 

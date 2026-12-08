@@ -50,7 +50,7 @@ export function side(R: Report, label?: string): Side {
     total: s.total,
     area,
     wholeLife,
-    homes: dwellings("", R.name).n,
+    homes: dwellings("", R.name, R.dwellings).n,
     assumed: s.byStatus.assumed,
     byElement,
     byFamily,

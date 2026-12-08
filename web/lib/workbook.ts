@@ -34,7 +34,7 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
   const kg = rowKg(R, qty, active, true, picks);
   const total = kg.reduce((a, x) => a + x, 0);
   const area = +facts.area || R.floor_area_m2;
-  const units = dwellings(facts.units, R.name);
+  const units = dwellings(facts.units, R.name, R.dwellings);
   const stages = lifeCycle(R, qty, total, area);
   const wholeLife = stages ? stages.reduce((a, s) => a + s.kg, 0) : null;
   const byStatus: Record<Status | "confirmed", number> = { measured: 0, inferred: 0, assumed: 0, confirmed: 0 };
@@ -49,7 +49,7 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
     ["Made with", `Carbon Ledger, engine version ${R.version}, ${today}`],
     ["Jurisdiction", facts.jurisdiction || "Not set"],
     ["Floor area (m²)", int(area), +facts.area ? "entered" : R.area_source || "measured"],
-    ["Dwelling units", units.n, units.from === "name" ? "from the set name" : units.from === "entered" ? "entered" : "not entered, 1 used"],
+    ["Dwelling units", units.n, units.from === "drawings" ? `read from page ${units.page} of the drawings` : units.from === "name" ? "from the set name" : units.from === "entered" ? "entered" : "not entered, 1 used"],
     ["Screw pile length (m)", facts.pile],
     [],
     [b("Result"), b("Value"), b("Unit")],

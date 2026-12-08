@@ -131,7 +131,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
   const allStages = stages != null && onStages.length === stages.length;
   const fullLife = stages ? stages.reduce((a, x) => a + x.kg, 0) : null; // every stage, for the cradle-to-grave limit
   const targets = checkTargets(s.total, fullLife, area, limits);
-  const homes = dwellings(facts.units, R.name);
+  const homes = dwellings(facts.units, R.name, R.dwellings);
   const toggleStage = (id: string) => {
     const next = new Set(stagesOn);
     if (next.has(id)) next.delete(id);
@@ -370,7 +370,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
           <dd className="kpi-sub">over {area ? fmt(area) : "–"} m² of floor</dd>
           {homes.n > 1 && (
             <dd className="kpi-sub">
-              <span tabIndex={0} className="tip" data-tip={homes.from === "name" ? "A1–A3 divided by the dwellings in the set's file name. Change it under Dwellings." : "A1–A3 divided by the dwellings you entered."}>
+              <span tabIndex={0} className="tip" data-tip={homes.from === "entered" ? "A1–A3 divided by the dwellings you entered." : `A1–A3 divided by the dwellings ${homes.from === "drawings" ? "the drawings state" : "in the set's file name"}. Change it under Dwellings.`}>
                 {fmt(s.total / homes.n)} kgCO₂e per dwelling
               </span>
             </dd>
@@ -425,6 +425,12 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
             </dt>
             <dd>
               <CommitInput value={facts.area} placeholder={area ? fmt(area) : "–"} onCommit={setArea} className="inline" label="Floor area in m²" /> m²
+              {R.area_stated && (
+                <span className="muted small block">
+                  Measured {fmt(R.floor_area_m2, 1)} m²; the drawings state {fmt(R.area_stated.m2, 1)} m²
+                  <PageLinks report={R} page={R.area_stated.page} onPage={showPage} />
+                </span>
+              )}
             </dd>
           </div>
           {isList ? (
@@ -488,7 +494,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
           <div>
             <dt
               tabIndex={0} className="tip"
-              data-tip={homes.from === "name" ? "Read from the set's file name. Type a number to change it." : "Homes in the building, for a per-dwelling figure."}
+              data-tip={homes.from === "drawings" ? `Read from page ${homes.page} of the drawings. Type a number to change it.` : homes.from === "name" ? "Read from the set's file name. Type a number to change it." : "Homes in the building, for a per-dwelling figure."}
             >
               Dwellings
             </dt>
@@ -501,6 +507,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
                 label="Dwellings in the building"
               />
               {homes.from === "name" && <span className="muted"> from file name</span>}
+              {homes.from === "drawings" && homes.page ? <PageLinks report={R} page={homes.page} onPage={showPage} /> : null}
             </dd>
           </div>
           )}
