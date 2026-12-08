@@ -25,7 +25,7 @@ from embodied_carbon.openings import opening_takeoff
 from embodied_carbon.partitions import partition_takeoff
 from embodied_carbon.roof import roof_takeoff
 from embodied_carbon.specs import read_all as read_specs
-from embodied_carbon.steel import steel_takeoff
+from embodied_carbon.steel import STOCK_LENGTH_M, steel_takeoff
 from embodied_carbon.walls import wall_takeoff
 
 FACTORS_DIR = Path(__file__).resolve().parents[2] / "data/factors"
@@ -110,13 +110,32 @@ LAYER_NOTES = {
     "ACOUSTIC BATT": "batt type not named: glass fibre batt used",
     "IN-FILL INSULATION": "in-fill type not named: stone wool batt used",
     "NON-COMBUSTIBLE EXTERIOR SHEATHING": "product not named: glass-mat gypsum used",
-    "ROOF TRUSS": "truss designed by supplier: Fink truss, 38x89 members (NOT ON DRAWINGS)",
     "CLADDING PLACE HOLDER": "PLACEHOLDER on drawings: fibre cement picked",
     "LAP SIDING": "lap siding, type not named: fibre cement picked",
     "ROOFING PLACEHOLDER": "PLACEHOLDER on drawings: steel roof (as CMHC 3D model)",
     "METAL SIDING": "steel sheet siding: steel roofing EPD used (closest product)",
     "(TYPE NOT NAMED)": "sheathing type not named: plywood used",
     "GRANULAR BASE": "density 2.0 t/m3 from the EPD declared unit",
+}
+
+
+def ask(key: str, question: str, default: str | float, unit: str | None = None) -> dict:
+    """What to ask the builder for a value the drawings don't give. `key` is
+    a stable id the web app can store the answer under."""
+    return {"key": key, "question": question, "default": default, "unit": unit}
+
+
+# The question that goes with each LAYER_NOTES pick (same keys).
+LAYER_ASKS = {
+    "ACOUSTIC BATT": ask("batt_insulation", "What type are the acoustic batts?", "glass fibre batt"),
+    "IN-FILL INSULATION": ask("cavity_insulation", "What is the stud cavity insulation?", "stone wool batt"),
+    "NON-COMBUSTIBLE EXTERIOR SHEATHING": ask(
+        "sheathing", "What product is the non-combustible exterior sheathing?", "glass-mat gypsum"
+    ),
+    "CLADDING PLACE HOLDER": ask("cladding", "What is the exterior cladding?", "fibre cement"),
+    "LAP SIDING": ask("cladding", "What is the lap siding made of?", "fibre cement"),
+    "ROOFING PLACEHOLDER": ask("roofing", "What is the roofing?", "steel roofing"),
+    "(TYPE NOT NAMED)": ask("sheathing", "What is the sheathing?", "plywood"),
 }
 # Developed width (mm) of the rails, for kg/m from a thickness on the drawings
 RAIL_WIDTH_MM = {"zgirt": 88, "channel": 100}
@@ -155,6 +174,57 @@ def read_product(text, part, reads):
     return found[0], (
         f"A003 leaves a placeholder; the drawings name {NAMES[found[0]]} "
         f"(page {found[1]})"
+    )
+
+
+def rigid_insulation(text: str, assembly: dict, reads: dict | None) -> tuple[str, str, str | None, dict | None]:
+    """(material, note, status or None, ask or None) for a rigid insulation
+    layer. The type is read where the drawings give it: in the layer name,
+    or as a requirement in the build-up's own row plus the insulation legend."""
+    if "POLYSTYRENE" in text or "XPS" in text:
+        return "xps_insulation", "", None, None
+    drawn = (reads or {}).get("below_grade")
+    if "BELOW GRADE" in text and drawn:
+        material, name, page, label = drawn
+        return (
+            material,
+            f'detail label "{label}" (page {page}) points at the hatch that the insulation '
+            f'legend on that sheet names "{name}"',
+            "inferred",
+            None,
+        )
+    if "BELOW GRADE" in text:
+        return (
+            "xps_insulation",
+            "type not named in the drawing text, and no detail hatch matched an insulation legend: XPS assumed",
+            None,
+            ask("below_grade_insulation", "What is the below-grade rigid insulation?", "XPS"),
+        )
+    required = re.search(r"RIGID INSULATION TO BE NON[- ]COMBUSTIBLE", assembly.get("notes", "")) or re.search(
+        r"NON[- ]COMBUSTIBLE RIGID INSULATION", text
+    )
+    legend = (reads or {}).get("rigid_board")
+    if required and legend:
+        where = f" (page {assembly['page']})" if assembly.get("page") else ""
+        return (
+            "mineral_wool_board",
+            f'build-up says "{required.group(0)}"{where}; the insulation legend names '
+            f'"{legend[1]}" (page {legend[0]}), its only non-combustible board: mineral wool board counted',
+            "inferred",
+            None,
+        )
+    if required:
+        return (
+            "mineral_wool_board",
+            f'build-up says "{required.group(0)}"; product not named: mineral wool board assumed',
+            None,
+            ask("rigid_insulation", "What is the non-combustible rigid insulation?", "mineral wool board"),
+        )
+    return (
+        "xps_insulation",
+        "type not named: XPS assumed",
+        None,
+        ask("rigid_insulation", "What is the rigid insulation?", "XPS"),
     )
 
 
@@ -337,11 +407,15 @@ def framing_rules(doc, pdf_path, notes):
     details = " ".join(
         page.get_text() for page in doc if "WALL DOUBLE TOP PLATE" in page.get_text()
     )
-    plans = " ".join(
-        " ".join(doc[s["page"] - 1].get_text().split())
+    framing_sheets = [
+        (s["sheet_no"], " ".join(doc[s["page"] - 1].get_text().split()))
         for s in index_sheets(pdf_path)
-        if s["sheet_no"].startswith("S") and s["title"].startswith("FRAMING PLANS")
-    )
+        if s["sheet_no"].startswith("S") and ("FRAMING PLANS" in s["title"] or "STRUCTURAL PLANS" in s["title"])
+    ]
+    plans = " ".join(text for _, text in framing_sheets)
+
+    def sheet_of(words: str) -> str:
+        return next((no for no, text in framing_sheets if words in text), "S301")
 
     depth, spacing = find(
         r"WOOD STUDS? WALLS?\s*-\s*38\s*x\s*(\d+)\s*@\s*(\d+)",
@@ -369,12 +443,15 @@ def framing_rules(doc, pdf_path, notes):
         f"S103: {'double top plate + bottom plate' if plates == 3 else 'plates'}"
     )
     blocking = "PROVIDE BLOCKING AT ALL HORIZONTAL" in s101
+    # the words each framing row's note quotes
+    said = {"wall": "; ".join(notes[-4:]) + ": pieces counted over the measured wall lengths and openings"}
 
     joists = None  # sawn roof joists, when the framing plan names them
     for size, sp in re.findall(r"\b2x(\d+)\s*@\s*(\d+)\s*mm", plans):
         if int(size) >= 8:
             joists = (LUMBER_DEPTH_MM[int(size)], int(sp))
             notes.append(f"S301: 2x{size} @ {sp}mm O/C (roof joists)")
+            said["joists"] = f'S301 "2x{size} @ {sp}mm O/C": joists counted down each measured roof face'
             break
     truss = re.search(r"WOOD TRUSS\w*\s*@\s*(\d+)\s*mm", plans)
     if truss:
@@ -383,10 +460,16 @@ def framing_rules(doc, pdf_path, notes):
             f"NOT ON DRAWINGS: truss members 38x{TRUSS_MEMBER_MM}, Fink layout "
             "(truss supplier designs them)"
         )
-    tji = re.search(r"(\d+)\s*mm\s*DP\.?\s*TJI\s*@\s*(\d+)\s*mm", plans)
+        said["truss"] = f'S301 "{truss.group(0)}"'
+    # "356mm DP. TJI @ 490mm O/C", or a joist schedule row "2J1 302 I-JOIST @406 oc"
+    tji = re.search(r"(\d+)\s*mm\s*DP\.?\s*TJI\s*@\s*(\d+)\s*mm", plans) or re.search(
+        r"\b(\d{3})\s*I-JOISTS?\s*@\s*(\d{3})\b", plans
+    )
     if tji:
-        notes.append(f"S301: {tji.group(0)} (floor joists)")
+        notes.append(f"{sheet_of(tji.group(0))}: {tji.group(0)} (floor joists)")
+        said["tji"] = f'{sheet_of(tji.group(0))} "{tji.group(0)}"'
     return {
+        "said": said,
         "stud_depth": depth,
         "stud_spacing": spacing,
         "columns": columns,
@@ -432,6 +515,7 @@ def framing_from_build_ups(assemblies, notes):
         notes.append(
             f"NOT ON DRAWINGS: framing, 38x140 studs @ {DEFAULTS['spacing_mm']} used"
         )
+    f["said"] = {"wall": notes[-1]}
     return f
 
 
@@ -540,7 +624,7 @@ def spacing_in(text, default):
     return (
         (int(match.group(1)), "")
         if match
-        else (default, f"spacing not on drawings, {default} used")
+        else (default, f"spacing NOT ON DRAWINGS: {default} mm used")
     )
 
 
@@ -568,11 +652,20 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None, reads=None):
             below_truss = True
         if material == "concrete":
             continue
-        note = next((n for k, n in LAYER_NOTES.items() if k in text), "")
+        key = next((k for k in LAYER_NOTES if k in text), None)
+        note, question = LAYER_NOTES.get(key, ""), LAYER_ASKS.get(key)
+        said = None  # a status the reading itself sets (else status() decides)
         named = read_product(text, part, reads)
         if named and not assembly.get("typical"):
             material, note = named
-            part = KEY_PART[material]
+            part, question = KEY_PART[material], None
+        elif material == "xps_insulation" and not assembly.get("typical"):
+            material, note, said, question = rigid_insulation(text, assembly, reads)
+        if assembly.get("typical"):
+            question = ask("build_up", f"What is the build-up of {tag}?", "typical code build-up")
+        open_ = (reads or {}).get("left_open", {}).get("cladding")
+        if key == "CLADDING PLACE HOLDER" and question and open_:
+            note += f'; also "{open_[1]}" (page {open_[0]})'
         if assembly.get("ocr_page"):
             note = f"read from drawn notes (OCR), page {assembly['ocr_page']}" + (
                 f"; {note}" if note else ""
@@ -601,32 +694,53 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None, reads=None):
                 f"timber only: studs and plates in {{area:.0f}} m2 of "
                 f"{thickness:.0f} mm framing"
             )
+            note = "; ".join(n for n in (note, frame.get("note")) if n)
+            question = question or frame.get("ask")
         elif part == "joists":
             spacing = frame["joist_spacing"]
             unit, qty = "m", area / (spacing / 1000)
             volume = qty * ijoist_m3_per_m(thickness)
             basis = f"joists @ {spacing:.0f} mm under {{area:.0f}} m2 of floor"
+            note = "; ".join(n for n in (note, frame.get("joist_note")) if n)
+            question = question or frame.get("joist_ask")
         elif part == "surface":
             unit, qty = "m2", area
             volume = layer_m3
             basis = "{area:.0f} m2"
         elif part in ("zgirt", "channel"):
             per_m = ZGIRT_KG_M if part == "zgirt" else CHANNEL_KG_M
-            size = f"{per_m} kg/m NOT ON DRAWINGS"
+            name = "metal Z-girts" if part == "zgirt" else "resilient furring channels"
+            size = f"gauge NOT ON DRAWINGS: {per_m} kg/m used"
+            question = ask(
+                "z_girt" if part == "zgirt" else "furring_channel",
+                f"What gauge (or kg per metre) are the {name}?", per_m, "kg/m",
+            )
             read = (reads or {}).get(part)
             if read:
                 per_m = round(read[0] * RAIL_WIDTH_MM[part] * 7850 / 1e6, 2)
-                size = f"{read[0]} mm steel (page {read[1]}): {per_m} kg/m"
+                size, question = f"{read[0]} mm steel (page {read[1]}): {per_m} kg/m", None
             spacing, note = spacing_in(text, CHANNEL_SPACING_MM)
             unit, qty = "kg", area / (spacing / 1000) * per_m
             volume = qty / 7850
             note = size + (f"; {note}" if note else "")
             basis = f"{{area:.0f}} m2, rails @ {spacing:.0f} mm x {per_m} kg/m"
         elif part == "strapping":
+            width = 38
             spacing, extra = spacing_in(text, DEFAULTS["spacing_mm"])
+            spec = (reads or {}).get("strapping")
+            furring = "FURRING" in text or "STRAPPING" in text
+            if extra and spec and furring:  # the layer gives no spacing; the carpentry spec does
+                width, spacing, page, words = spec
+                extra = f'"{words}" (page {page}): {width} mm strips @ {spacing} mm'
+            elif extra:
+                question = ask(
+                    "furring_spacing_mm" if furring else "framing_spacing_mm",
+                    f"What is the spacing of the {'wood furring' if furring else 'wood framing in this layer'}?",
+                    DEFAULTS["spacing_mm"], "mm",
+                )
             note = "; ".join(n for n in (note, extra) if n)
-            volume = layer_m3 * 38 / spacing
-            basis = f"38 mm strips @ {spacing:.0f} mm over {{area:.0f}} m2"
+            volume = layer_m3 * width / spacing
+            basis = f"{width} mm strips @ {spacing:.0f} mm over {{area:.0f}} m2"
         elif part == "cavity" or "CAVITY" in text:
             # Insulation fills what the framing beside it doesn't.
             share = min(1.0, thickness / frame["depth"]) if frame["depth"] else 1.0
@@ -650,6 +764,8 @@ def assembly_lines(tag, assembly, area_m2, frame, ceiling_m2=None, reads=None):
                 "basis": basis,
                 "area_m2": area,
             }
+            | ({"status": said} if said else {})
+            | ({"ask": question} if question else {})
         )
     return lines
 
@@ -684,18 +800,20 @@ def opening_lines(openings, reads=None):
         if material is None:
             lines.append({"assembly": "OPEN", "layer": name, "material": None})
             continue
-        if glazed:
-            note = (
-                f"PVC frame (page {frame[1]})"
-                if frame
-                else "frame not on drawings: PVC assumed"
-            )
+        question = None
+        if glazed and frame:
+            note = f"PVC frame (page {frame[1]})"
+        elif glazed:
+            note = "frame material NOT ON DRAWINGS: PVC assumed"
+            question = ask("window_frame", "What are the window frames made of?", "PVC")
+        elif door:
+            note = f"insulated steel door (page {door[1]})"
         else:
-            note = (
-                f"insulated steel door (page {door[1]})"
-                if door
-                else "insulated steel door assumed"
+            core = reads.get("door_core")  # the core is often written, the skin not
+            note = (f'"{core[1]}" (page {core[0]}); ' if core else "") + (
+                "door material NOT ON DRAWINGS: steel assumed"
             )
+            question = ask("exterior_door", "What are the exterior doors made of?", "insulated steel")
         lines.append(
             base
             | {
@@ -705,6 +823,7 @@ def opening_lines(openings, reads=None):
                 "qty": o["area_m2"],
                 "note": note,
             }
+            | ({"ask": question} if question else {})
         )
         if glazed and openings["glazing"] == "TRIPLE":
             lines.append(
@@ -714,7 +833,8 @@ def opening_lines(openings, reads=None):
                     "material": "flat_glass",
                     "unit": "kg",
                     "qty": o["area_m2"] * GLASS_KG_M2,
-                    "note": "3 mm pane over whole window area",
+                    "note": "pane thickness NOT ON DRAWINGS: 3 mm pane over whole window area assumed",
+                    "ask": ask("glass_pane_mm", "How thick is each pane of the glazing?", 3, "mm"),
                 }
             )
     return lines
@@ -797,8 +917,19 @@ ASSUMED = ("NOT ON DRAWINGS", "assumed", "picked", "not named", "PLACEHOLDER", "
 
 
 def status(note, part=None):
-    """measured: area/volume off the drawings; inferred: derived from drawn
-    sizes and spacings; assumed: a value NOT ON DRAWINGS was needed."""
+    """The one status rule, for every row of the bill:
+
+    measured: the quantity is measured on the drawings (an area, length or
+        count taken off a sheet) and the material or size is written on them.
+    inferred: computed by a stated rule from values written on the drawings
+        (pieces from a size and spacing, bars from a bar mark, a product from
+        a requirement plus a legend); the note names the rule and the values.
+    assumed: a value that is not on the drawings was used; the note says
+        which value and that it is not on the drawings, and the row carries
+        `ask` (the question to put to the builder).
+
+    A row whose reader sets its own status (line["status"]) keeps it; all
+    others are decided here from the note and the kind of layer."""
     if any(a in note for a in ASSUMED):
         return "assumed"
     if "by API" in note:
@@ -829,15 +960,16 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 "unit": line["unit"],
                 "material": line["material"],
                 "kgco2e": line["kgco2e"],
-                "status": status(note, line.get("part")),
+                "status": line.get("status") or status(note, line.get("part")),
                 "sheets": row_sheets(line["assembly"], line.get("part"), refs),
                 "note": note,
                 "factor": source(factors[line["material"]]),
                 "factor_key": line["material"],
-                "pages": [line["api_page"]] if line.get("api_page") else [],
+                "pages": sorted({*([line["api_page"]] if line.get("api_page") else []), *cited(note)}),
                 "basis": line.get("basis"),
                 "area_m2": line.get("area_m2"),
             }
+            | ({"ask": line["ask"]} if line.get("ask") else {})
         )
     for c in concrete["lines"] if concrete else []:
         mix = c["factor"]
@@ -857,33 +989,59 @@ def boq_rows(lines, factors, concrete, steel, refs):
                 )
                 or refs["plans"].split(", ")[0],
                 "note": c.get(
-                    "note", f"{c['plan_area_m2']:.1f} m2 x {c['depth_m'] * 1000:.0f} mm"
+                    "note",
+                    f"{c['plan_area_m2']:.1f} m2 x {c['depth_m'] * 1000:.0f} mm; mix from the concrete "
+                    f"mix table: {c['mix']['strength_mpa']} MPa, exposure {c['mix']['exposure'] or 'not given'}",
                 ),
                 "factor": f"{mix['source']}, {mix['epd_id']}, valid to {mix['valid_until']}",
                 "factor_key": mix["mix"],
             }
+            | ({"ask": c["ask"]} if c.get("ask") else {})
         )
     if steel and "rebar" in steel["totals"]:
+        laps = steel.get("rebar_lap_kg", 0.0)
         rows.append(steel_row(steel, refs, "Rebar", "reinforcing bars", "rebar",
-                              steel["totals"]["rebar"], "inferred", ""))
+                              steel["totals"]["rebar"] - laps, "inferred",
+                              "bars as marked: " + steel.get("rebar_said", "")))
+        if laps:
+            stock = ask("rebar_stock_length_m", "What length do the reinforcing bars come in?",
+                        STOCK_LENGTH_M, "m")
+            rows.append(steel_row(steel, refs, "Rebar", "reinforcing bar lap splices", "rebar", laps, "assumed",
+                                  f"bar stock length NOT ON DRAWINGS: {STOCK_LENGTH_M:g} m bars assumed, "
+                                  "lapped as the S101 lap splice table") | {"ask": stock})
+    left = (steel or {}).get("pile_left_open")
     for line in steel["piles"] if steel else []:
         t = line.get("type")
         if t:
             item = f"pile shafts + helices, {t['id']} ({t['label']}, {t['count']} piles)"
             pile_status, note = piles.status_of(t), piles.describe(t)
+            if t["from"].get("od_mm") == "drawings":
+                note += "; the pipe is the minimum the drawings set for every pile, whatever its load"
+            if pile_status == "assumed" and left:
+                note += f'; left to the pile supplier: "{left[1]}" (page {left[0]})'
         else:
             item = "pile cap plates + studs"
             pile_status, note = pile_row("steel_plate", None)
+            note += "".join(f" ({n})" for n in steel["notes"] if n.startswith("S401: cap plate"))
         row = steel_row(steel, refs, "Screw piles", item, line["material"], line["kg"], pile_status, note)
         if t:
             row["pile_type"] = t["id"]
+            question = piles.ask_of(t)
+            if question:
+                row["ask"] = question
         rows.append(row)
     return rows
+
+
+def cited(note: str) -> list[int]:
+    """1-based pages a note quotes, so the row lists them as sources."""
+    return sorted({int(n) for n in re.findall(r"\bpage (\d+)", note)})
 
 
 def steel_row(steel, refs, category, item, material, kg, status, note):
     factor = steel["factors"][material]
     return {
+        "pages": cited(note),
         "category": category,
         "assembly": "S201/S401",
         "item": item,
@@ -904,7 +1062,7 @@ def pile_row(material, pile):
     sized on S401; shafts need the length and helix, which the pile
     supplier usually designs and the drawings then leave out."""
     if material == "steel_plate":
-        return "inferred", "cap plates and studs sized on the foundation sections"
+        return "inferred", "one cap plate with its studs per pile marked on the foundation plan, sized on the foundation sections"
     if not pile:
         return "assumed", "pile length and helix NOT ON DRAWINGS"
 
@@ -1084,6 +1242,10 @@ def typical_concrete(walls, pdf_path=None):
     for line in lines:
         line["factor"] = match_factor(mixes, line["mix"])
         line["kgco2e"] = line["volume_m3"] * float(line["factor"]["gwp_kgco2e_per_m3"])
+        if line["status"] == "assumed":
+            line["ask"] = ask(
+                "foundation_sizes", "What are the foundation wall, footing and slab sizes?", "code minimum"
+            )
     return {"lines": lines, "pages": sorted({v[1] for v in sizes.values()})}
 
 
@@ -1241,19 +1403,34 @@ def envelope_takeoff(pdf_path, engine="rules"):
     joist_spacing = f["tji"][1] if f["tji"] else DEFAULTS["spacing_mm"]
     if not f["tji"]:
         notes.append(f"NOT ON DRAWINGS: I-joist spacing, {joist_spacing} used")
+    # What each framing row says about where its sizes come from, and what
+    # to ask when they are not on the drawings.
+    said = f.get("said", {})
+    left = (reads or {}).get("left_open", {})
+    joist_frame = {"joist_spacing": joist_spacing}
+    if f["tji"]:
+        series = left.get("joist")
+        joist_frame["joist_note"] = f"{said['tji']}: joist metres = floor area / spacing" + (
+            f'; joist series left to the supplier ("{series[1]}", page {series[0]}): '
+            "industry-average I-joist EPD per metre" if series else ""
+        )
+    else:
+        joist_frame["joist_note"] = f"I-joist spacing NOT ON DRAWINGS: {joist_spacing} mm used"
+        joist_frame["joist_ask"] = ask(
+            "joist_spacing_mm", "What is the spacing of the floor joists?", joist_spacing, "mm"
+        )
     parts = []
     wall_pieces = []
     if walls:
         wall_pieces = wall_framing(walls, openings["lines"], f)
         if layers_of(walls["wall_type"], "exterior wall layers"):
-            parts.append(
-                (
-                    walls["wall_type"],
-                    walls["net_area_m2"],
-                    {"m3": pieces_m3(wall_pieces), "depth": f["stud_depth"]},
-                    None,
+            wall_frame = {"m3": pieces_m3(wall_pieces), "depth": f["stud_depth"], "note": said.get("wall", "")}
+            if "NOT ON DRAWINGS" in wall_frame["note"]:
+                wall_frame["ask"] = ask(
+                    "wall_framing", "What are the exterior wall stud size and spacing?",
+                    f"38x{f['stud_depth']} @ {f['stud_spacing']}",
                 )
-            )
+            parts.append((walls["wall_type"], walls["net_area_m2"], wall_frame, None))
     roof_pieces = []
     tags = [x["tag"] for x in roof["faces"]] if roof else []
     for tag, area in sorted(roof["by_type"].items()) if roof else []:
@@ -1281,11 +1458,24 @@ def envelope_takeoff(pdf_path, engine="rules"):
                 )
             pieces = roof_framing(faces, depth, spacing)
         roof_pieces += [(f"{tag} {name}", *rest) for name, *rest in pieces]
-        frame = {
-            "m3": pieces_m3(pieces),
-            "depth": depth,
-            "joist_spacing": joist_spacing,
-        }
+        frame = joist_frame | {"m3": pieces_m3(pieces), "depth": depth}
+        if pieces and depth == TRUSS_MEMBER_MM:
+            open_ = left.get("truss")
+            frame["note"] = (
+                (said.get("truss") or f"truss spacing NOT ON DRAWINGS: {spacing} mm used")
+                + f"; truss members NOT ON DRAWINGS: 38x{TRUSS_MEMBER_MM} Fink truss assumed"
+                + (f' ("{open_[1]}", page {open_[0]})' if open_ else "")
+            )
+            frame["ask"] = ask(
+                "truss_members", "What size are the roof truss chords and webs?", f"38x{TRUSS_MEMBER_MM}"
+            )
+        elif pieces and f["joists"]:
+            frame["note"] = said.get("joists", "")
+        elif pieces:
+            frame["note"] = f"roof joists NOT ON DRAWINGS: 38x{depth} @ {spacing} used"
+            frame["ask"] = ask(
+                "roof_joists", "What size and spacing are the roof joists?", f"38x{depth} @ {spacing}"
+            )
         if depth == TRUSS_MEMBER_MM:
             # Only one chord sits in the insulation: the bottom chord under an
             # attic, the top chord in a vaulted (scissor) truss.
@@ -1334,7 +1524,11 @@ def envelope_takeoff(pdf_path, engine="rules"):
             (f"{tag} plates", plates, plates * length, depth),
         ]
         wall_pieces += pieces
-        parts.append((tag, area, {"m3": pieces_m3(pieces), "depth": depth}, None))
+        how = (
+            f'A003 "{framing["material"]}"' if match
+            else f"stud spacing unreadable on A003, S101 spacing {spacing} mm"
+        ) + ": studs and plates counted over the measured wall lengths"
+        parts.append((tag, area, {"m3": pieces_m3(pieces), "depth": depth, "note": how}, None))
 
     floor = attempt(gaps, "floor", floor_type, doc, pdf_path, assemblies)
     upper = sum(s["floor_area_m2"] for s in walls["storeys"][1:]) if walls else 0
@@ -1343,7 +1537,7 @@ def envelope_takeoff(pdf_path, engine="rules"):
     if upper:
         layers_of(floor, "upper floor layers")
         depth = f["tji"][0] if f["tji"] else 302
-        frame = {"m3": 0.0, "depth": depth, "joist_spacing": joist_spacing}
+        frame = joist_frame | {"m3": 0.0, "depth": depth}
         frame["m3"] = upper / (joist_spacing / 1000) * ijoist_m3_per_m(depth)
         parts.append((floor, upper, frame, None))
     if slab and layers_of("F1", "slab insulation and base"):

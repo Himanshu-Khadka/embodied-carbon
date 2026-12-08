@@ -73,7 +73,7 @@ def test_line_carbon_units():
 def test_spacing_from_layer_text():
     assert spacing_in("Z-GIRTS @ 400MM O/C", 600) == (400, "")
     spacing, note = spacing_in("RESILIENT FURRING CHANNELS", 600)
-    assert spacing == 600 and "not on drawings" in note
+    assert spacing == 600 and note == "spacing NOT ON DRAWINGS: 600 mm used"
 
 
 def test_roof_joists_count_and_length():

@@ -143,3 +143,163 @@ def test_pile_rows():
         "length 7.5 m (page 21); helix 356 mm (page 21)",
     )
     assert pile_row("steel_plate", assumed)[0] == "inferred"  # sized on S401
+
+
+def test_strapping_size_from_the_carpentry_spec(tmp_path):
+    path = pdf_with(
+        tmp_path,
+        "PROVIDE AND INSTALL WOOD STRAPPING OR FURRING INDICATED ON DRAWINGS. • STRAPPING: SHIMMED "
+        "OUT PLUMB, SQUARE AND TRUE TO LINE. USE 19 MM X 64 MM AT 406 MM O.C., UNLESS INDICATED.",
+    )
+    assert specs.strapping(path) == (64, 406, 1, "USE 19 MM X 64 MM AT 406 MM O.C.")
+    assert specs.strapping(pdf_with(tmp_path, "WOOD STRAPPING AS REQUIRED")) is None
+
+
+def test_exact_words_and_page_of_a_note(tmp_path):
+    path = pdf_with(tmp_path, "COVER", "ALL EXTERIOR DOORS TO HAVE INSULATED CORE & WEATHERSTRIPPING.")
+    assert specs.read_all(path)["door_core"] == (2, "EXTERIOR DOORS TO HAVE INSULATED CORE")
+    assert specs.read_all(path)["left_open"]["pile"] is None
+
+
+def hatch(page, rect, kind):
+    """Fill rect with a grid or with diagonal lines, like a detail hatch."""
+    if kind == "grid":
+        for x in range(int(rect.x0), int(rect.x1) + 1, 4):
+            page.draw_line((x, rect.y0), (x, rect.y1), width=0.3)
+        for y in range(int(rect.y0), int(rect.y1) + 1, 4):
+            page.draw_line((rect.x0, y), (rect.x1, y), width=0.3)
+    else:
+        for x in range(int(rect.x0 - rect.height), int(rect.x1), 4):
+            a = pymupdf.Point(max(x, rect.x0), rect.y1 - max(rect.x0 - x, 0))
+            b = pymupdf.Point(min(x + rect.height, rect.x1), rect.y1 - min(rect.height, rect.x1 - x))
+            page.draw_line(a, b, width=0.3)
+
+
+@pytest.mark.parametrize("drawn, product", [("grid", "xps_insulation"), ("diagonal", "mineral_wool_board")])
+def test_below_grade_insulation_read_from_the_hatch(tmp_path, drawn, product):
+    doc = pymupdf.open()
+    page = doc.new_page(width=1200, height=800)
+    page.insert_text((900, 100), "INSULATION LEGEND", fontsize=10)
+    for y, kind, name in [(120, "diagonal", "MINERAL WOOL, SEMI-RIGID"), (140, "grid", "EXTRUDED POLYSTYRENE")]:
+        hatch(page, pymupdf.Rect(900, y - 8, 980, y + 2), kind)
+        page.insert_text((1000, y), name, fontsize=8)
+    hatch(page, pymupdf.Rect(200, 300, 240, 600), drawn)  # the insulation in the detail
+    page.insert_text((500, 400), "RIGID INSULATION TO TOP OF FOOTING", fontsize=8)
+    page.draw_line((494, 397), (470, 397), width=0.5)  # leader: a stub, then into the hatch
+    page.draw_line((470, 397), (236, 450), width=0.5)
+    path = tmp_path / "detail.pdf"
+    doc.save(path)
+    names = {"xps_insulation": "EXTRUDED POLYSTYRENE", "mineral_wool_board": "MINERAL WOOL, SEMI-RIGID"}
+    assert specs.below_grade_board(str(path)) == (
+        product, names[product], 1, "RIGID INSULATION TO TOP OF FOOTING")
+
+
+def test_no_hatch_reading_without_a_legend(tmp_path):
+    assert specs.below_grade_board(pdf_with(tmp_path, "RIGID INSULATION TO TOP OF FOOTING")) is None
+
+
+def test_dwellings_stated_or_from_unit_labels(tmp_path):
+    cover = pdf_with(tmp_path, "BUILDING FOOTPRINT 147.75m2 STOREYS 2 NUMBER OF UNITS 4 UNIT SUMMARY")
+    assert specs.dwellings(cover) == {"n": 4, "page": 1, "words": "NUMBER OF UNITS 4"}
+    plans = pdf_with(tmp_path, "NOTES FOR UNIT 9", "UNIT 1 KITCHEN UNIT 2 BEDROOM UNIT 3 2 RESIDENTIAL UNIT 89.24")
+    assert specs.dwellings(plans, plan_pages=(2,)) == {"n": 3, "page": 2, "words": "UNIT 3"}
+    assert specs.dwellings(pdf_with(tmp_path, "MAIN FLOOR PLAN"), plan_pages=(1,)) is None
+
+
+def test_stated_area_is_the_gross_total_of_the_code_matrix(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page(width=1200, height=800)
+    for x, y, text in [
+        (100, 100, "BUILDING AREA (m2)"), (300, 100, "TOTAL (m2):"), (300, 112, "147.75"),
+        (100, 130, "GROSS AREA (m2)"), (200, 130, "FLOOR LEVEL:"), (300, 130, "TOTAL (m2):"),
+        (200, 145, "GROUND FLOOR"), (300, 145, "147.27"),
+        (200, 160, "SECOND FLOOR"), (300, 160, "147.75"),
+        (200, 175, "TOTAL (m2):"), (300, 175, "295.02"),
+    ]:
+        page.insert_text((x, y), text, fontsize=8)
+    path = tmp_path / "matrix.pdf"
+    doc.save(path)
+    assert specs.stated_area(str(path)) == {
+        "m2": 295.02, "page": 1, "words": "GROSS AREA (m2) TOTAL (m2): 295.02"}
+    assert specs.stated_area(pdf_with(tmp_path, "NO AREA TABLE HERE")) is None
+
+
+NON_COMBUSTIBLE = {
+    "title": "EXTERIOR ENVELOPE WALL - NON-COMBUSTIBLE",
+    "notes": "STUD CAVITY INSULATION AND RIGID INSULATION TO BE NON COMBUSTIBLE",
+    "page": 3,
+    "layers": [
+        {"thickness_mm": 19, "material": "NON-COMBUSTIBLE LIGHT-WEIGHT CLADDING PLACE HOLDER"},
+        {"thickness_mm": 25, "material": "RIGID INSULATION"},
+        {"thickness_mm": 16, "material": "NON-COMBUSTIBLE EXTERIOR SHEATHING"},
+        {"thickness_mm": 19, "material": "VENTED CAVITY W/ WOOD FURRING"},
+    ],
+}
+FRAME = {"m3": 0.0, "depth": 140}
+
+
+def lines_of(assembly, reads):
+    from embodied_carbon.envelope import assembly_lines
+
+    return {line["layer"]: line for line in assembly_lines("W2", assembly, 100.0, FRAME, None, reads)}
+
+
+def test_rigid_insulation_follows_what_the_drawings_require():
+    reads = {"finishes": {"cladding": None, "roofing": None}, "batt": None,
+             "rigid_board": (6, "MINERAL WOOL, SEMI-RIGID")}
+    rigid = lines_of(NON_COMBUSTIBLE, reads)["RIGID INSULATION"]
+    assert rigid["material"] == "mineral_wool_board" and rigid["status"] == "inferred"
+    assert '"RIGID INSULATION TO BE NON COMBUSTIBLE"' in rigid["note"] and "page 6" in rigid["note"]
+    assert "ask" not in rigid
+    # no such requirement, type not named: XPS is our pick and the row says so
+    plain = lines_of(NON_COMBUSTIBLE | {"notes": ""}, reads)["RIGID INSULATION"]
+    assert plain["material"] == "xps_insulation" and status(plain["note"]) == "assumed"
+    assert plain["ask"]["key"] == "rigid_insulation" and plain["ask"]["default"] == "XPS"
+    below = dict(NON_COMBUSTIBLE, layers=[{"thickness_mm": 76, "material": "BELOW GRADE RIGID INSULATION"}])
+    assert lines_of(below, reads)["BELOW GRADE RIGID INSULATION"]["ask"]["key"] == "below_grade_insulation"
+    in_name = dict(NON_COMBUSTIBLE, notes="", layers=[
+        {"thickness_mm": 76, "material": "NON-COMBUSTIBLE RIGID INSULATION 1 (R-12.0)"}])
+    line = lines_of(in_name, None)["NON-COMBUSTIBLE RIGID INSULATION 1 (R-12.0)"]  # no legend: product assumed
+    assert line["material"] == "mineral_wool_board" and line["ask"]["default"] == "mineral wool board"
+    hatch_read = reads | {"below_grade": ("xps_insulation", "EXTRUDED POLYSTYRENE", 8, "RIGID INSULATION TO TOP OF FOOTING")}
+    read = lines_of(below, hatch_read)["BELOW GRADE RIGID INSULATION"]
+    assert read["status"] == "inferred" and "ask" not in read
+    assert '"EXTRUDED POLYSTYRENE"' in read["note"] and "(page 8)" in read["note"]
+    named = dict(NON_COMBUSTIBLE, layers=[{"thickness_mm": 38, "material": "RIGID INSULATION - EXTRUDED POLYSTYRENE"}])
+    line = lines_of(named, reads)["RIGID INSULATION - EXTRUDED POLYSTYRENE"]
+    assert line["material"] == "xps_insulation" and status(line["note"]) == "measured" and "ask" not in line
+
+
+def test_assumed_layers_say_what_to_ask():
+    lines = lines_of(NON_COMBUSTIBLE, None)
+    asks = {name: line["ask"] for name, line in lines.items() if "ask" in line}
+    assert asks["NON-COMBUSTIBLE LIGHT-WEIGHT CLADDING PLACE HOLDER"] == {
+        "key": "cladding", "question": "What is the exterior cladding?",
+        "default": "fibre cement", "unit": None}
+    assert asks["NON-COMBUSTIBLE EXTERIOR SHEATHING"]["key"] == "sheathing"
+    assert asks["VENTED CAVITY W/ WOOD FURRING"] == {
+        "key": "furring_spacing_mm", "question": "What is the spacing of the wood furring?",
+        "default": 400, "unit": "mm"}
+    for line in lines.values():  # an ask and an assumed status always go together
+        assert ("ask" in line) == (status(line["note"], line["part"]) == "assumed")
+
+
+def test_furring_from_the_spec_is_not_assumed():
+    reads = {"finishes": {"cladding": None, "roofing": None}, "batt": None,
+             "strapping": (64, 406, 21, "USE 19 MM X 64 MM AT 406 MM O.C.")}
+    line = lines_of(NON_COMBUSTIBLE, reads)["VENTED CAVITY W/ WOOD FURRING"]
+    assert "ask" not in line and status(line["note"], line["part"]) == "inferred"
+    assert '"USE 19 MM X 64 MM AT 406 MM O.C."' in line["note"] and "page 21" in line["note"]
+    assert line["volume_m3"] == pytest.approx(100 * 0.019 * 64 / 406)
+
+
+def test_door_note_quotes_the_drawing():
+    from embodied_carbon.envelope import opening_lines
+
+    openings = {"lines": [{"kind": "exterior door", "type": "DOOR TYPE A", "tag": "DA01", "count": 2,
+                           "area_m2": 4.5}],
+                "window_styles": {}, "door_types": {"DOOR TYPE A": "EXTERIOR SOLID PANEL"}, "glazing": None}
+    (line,) = opening_lines(openings, {"door_core": (4, "EXTERIOR DOORS TO HAVE INSULATED CORE")})
+    assert line["note"] == ('"EXTERIOR DOORS TO HAVE INSULATED CORE" (page 4); '
+                            "door material NOT ON DRAWINGS: steel assumed")
+    assert line["ask"]["key"] == "exterior_door"
