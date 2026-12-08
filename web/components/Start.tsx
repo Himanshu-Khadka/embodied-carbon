@@ -37,7 +37,7 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
   return (
     <div className="start">
       <h1>New report</h1>
-      <p className="lead">Upload one PDF with the architectural and structural sheets. Vector sets read best; scanned sets are read off the picture.</p>
+      <p className="lead">Upload one PDF with the architectural and structural sheets, or the BIM model as an IFC file. Vector sets read best; scanned sets are read off the picture.</p>
       <div
         className={`drop${over ? " over" : ""}${stage.kind === "error" ? " failed" : ""}`}
         onDragOver={(e) => {
@@ -55,7 +55,7 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
         <input
           ref={input}
           type="file"
-          accept="application/pdf,.pdf"
+          accept="application/pdf,.pdf,.ifc"
           className="sr-only"
           tabIndex={-1}
           onChange={(e) => {
@@ -170,13 +170,13 @@ function Idle({ stage, pick }: { stage: Stage; pick: () => void }) {
         <path d="M25 1v10h10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
         <path d="M8 24h20M8 29h20M8 34h12" stroke="currentColor" strokeWidth="1.5" opacity="0.5" />
       </svg>
-      <p className="drop-line">Drop the drawing set here</p>
+      <p className="drop-line">Drop the drawing set or model here</p>
       <p>
         <button className="btn primary" onClick={pick}>
           Choose PDF
         </button>
       </p>
-      <p className="muted small">One PDF, up to 150 MB</p>
+      <p className="muted small">One PDF or IFC file, up to 150 MB</p>
       {stage.kind === "error" && (
         <p className="error" role="alert">
           {stage.message}

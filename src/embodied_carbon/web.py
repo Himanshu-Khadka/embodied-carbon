@@ -235,11 +235,19 @@ def takeoff(
     without it, plain rules). engine=rules: never call Claude.
     keep=1: keep the PDF (see DRAWINGS_DIR); the answer carries its file_sha."""
     check_engine(engine)
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(400, "upload a PDF drawing set")
+    kind = Path(file.filename or "").suffix.lower()
+    if kind not in (".pdf", ".ifc"):
+        raise HTTPException(400, "upload a PDF drawing set or an IFC model")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / Path(file.filename).name
         path.write_bytes(file.file.read())
+        if kind == ".ifc":  # a BIM model: read through the material list, nothing kept
+            from embodied_carbon import ifc
+
+            try:
+                return ifc.report_ifc(path)
+            except Exception as e:  # shown to the user as the reason
+                raise HTTPException(422, f"could not read this model: {type(e).__name__}: {e}") from e
         try:
             data = report(path, engine=engine) | {"name": path.stem}
         except Exception as e:  # shown to the user as the reason

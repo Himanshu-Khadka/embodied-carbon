@@ -10,7 +10,7 @@ import { fmt, money, signed } from "@/lib/format";
 import { arrows, note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, PileSizes, Report } from "@/lib/types";
 import { choices, type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
-import { backing, openItems, shares } from "@/lib/confirm";
+import { backing, counted, openItems, sheetUse, shares } from "@/lib/confirm";
 import { swapPerUnit } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
 import { clearDraft, deviceStore, type Draft, readDraft, writeDraft } from "@/lib/draft";
@@ -41,7 +41,7 @@ function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   return out;
 }
 
-export function Results({ report: R, jurisdiction = "", limits, onStartOver }: { report: Report; jurisdiction?: string; limits?: Limit[]; onStartOver?: () => void }) {
+export function Results({ report: R, jurisdiction = "", limits, countAssumed = false, onStartOver }: { report: Report; jurisdiction?: string; limits?: Limit[]; countAssumed?: boolean; onStartOver?: () => void }) {
   const isList = R.kind === "list"; // a material list: no drawings, no floors, no piles
   // the report as read, and the edits kept from last time on this device (saved projects only, lib/draft.ts)
   const [asRead] = useState<Draft>(() => ({
@@ -119,14 +119,20 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
     return () => io.disconnect();
   }, []);
 
-  const s = useMemo(() => summarize(R, qty, active, false, ratios), [R, qty, active, ratios]);
-  const area = +facts.area || R.floor_area_m2;
-  const pct = (v: number) => (100 * v) / (s.total || 1);
   // who stands behind each row: the drawings, the builder's own answers, or an assumption
   const back = useMemo(() => backing(R, { picks: ratios, piles: pileEdits, confirmed }), [R, ratios, pileEdits, confirmed]);
-  const by = shares(back, s.kg);
-  const open = openItems(R, back, s.kg);
-  const stages = lifeCycle(R, qty, s.total, area); // A1-A3 plus A4-C4, null on old results
+  // every row at its value, assumed ones too: what the open list and the vouch bar weigh
+  const full = useMemo(() => summarize(R, qty, active, false, ratios), [R, qty, active, ratios]);
+  // the totals count only what is drawn or answered, unless the reader asks for the assumed values too
+  const [assumedIn, setAssumedIn] = useState(countAssumed || R.kind === "list");
+  const used = useMemo(() => (assumedIn ? qty : counted(qty, back)), [assumedIn, qty, back]);
+  const s = useMemo(() => (assumedIn ? full : summarize(R, used, active, false, ratios)), [R, assumedIn, full, used, active, ratios]);
+  const area = +facts.area || R.floor_area_m2;
+  const pct = (v: number) => (100 * v) / (full.total || 1); // of everything, counted or left out
+  const by = shares(back, full.kg);
+  const open = openItems(R, back, full.kg);
+  const sheets = sheetUse(R);
+  const stages = lifeCycle(R, used, s.total, area); // A1-A3 plus A4-C4, null on old results
   const onStages = stages ? stages.filter((x) => stagesOn.has(x.id)) : [];
   const wholeLife = stages ? onStages.reduce((a, x) => a + x.kg, 0) : null;
   const allStages = stages != null && onStages.length === stages.length;
@@ -233,14 +239,14 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
   };
   const downloadCsv = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios, stagesOn, back) + pileCsv(R, pileEdits)], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([boqCsv(R, used, active, facts, ratios, stagesOn, back) + pileCsv(R, pileEdits)], { type: "text/csv" }));
     a.download = `${R.name}_materials.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
 
   const downloadXlsx = () => {
-    const bytes = workbook({ report: R, qty, active, facts, picks: ratios, stagesOn, backing: back, limits });
+    const bytes = workbook({ report: R, qty: used, active, facts, picks: ratios, stagesOn, backing: back, limits });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     a.download = `${R.name}_embodied_carbon.xlsx`;
@@ -353,7 +359,9 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
             <b className={flash} key={Math.round(s.total)}>{fmt(s.total)}</b> <span className="unit">kgCO₂e</span>
           </dd>
           <dd className="kpi-sub">
-            {R.range && R.range.high_kg - R.range.low_kg >= 1 ? (
+            {!assumedIn ? (
+              "drawn and confirmed values only"
+            ) : R.range && R.range.high_kg - R.range.low_kg >= 1 ? (
               <span tabIndex={0} className="tip" data-tip={`Where the drawings leave the product open, the total with the lowest and highest product we have an EPD for. Low: ${[...new Set(R.range.lines.map((x) => x.low[0]))].join(", ")}. High: ${[...new Set(R.range.lines.map((x) => x.high[0]))].join(", ")}. Before your edits and swaps.`}>
                 Range {fmt(R.range.low_kg)} to {fmt(R.range.high_kg)}
               </span>
@@ -367,7 +375,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
           <dd className="kpi-value">
             <b className={flash} key={area ? Math.round(s.total / area) : 0}>{area ? fmt(s.total / area) : "–"}</b> <span className="unit">kgCO₂e/m²</span>
           </dd>
-          <dd className="kpi-sub">over {area ? fmt(area) : "–"} m² of floor</dd>
+          <dd className="kpi-sub">over {area ? `${fmt(area)} m² (${fmt(area * 10.7639)} sq ft)` : "–"} of floor</dd>
           {homes.n > 1 && (
             <dd className="kpi-sub">
               <span tabIndex={0} className="tip" data-tip={homes.from === "entered" ? "A1–A3 divided by the dwellings you entered." : `A1–A3 divided by the dwellings ${homes.from === "drawings" ? "the drawings state" : "in the set's file name"}. Change it under Dwellings.`}>
@@ -385,12 +393,20 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
                 : "Share of the carbon that comes from the drawings or from your own answers. The rest is not on the drawings and was assumed: confirm it in the list below."
             }
           >
-            {isList ? "As entered" : "Not assumed"}
+            {isList ? "As entered" : assumedIn ? "Not assumed" : "Left out"}
           </dt>
           <dd className="kpi-value">
-            <b className={flash} key={`n${Math.round(pct(by.assumed))}`}>{fmt(100 - pct(by.assumed))}</b> <span className="unit">%</span>
+            {assumedIn ? (
+              <>
+                <b className={flash} key={`n${Math.round(pct(by.assumed))}`}>{fmt(100 - pct(by.assumed))}</b> <span className="unit">%</span>
+              </>
+            ) : (
+              <>
+                <b className={flash} key={`l${Math.round(by.assumed)}`}>{fmt(by.assumed)}</b> <span className="unit">kgCO₂e</span>
+              </>
+            )}
           </dd>
-          <dd className="kpi-sub">{isList ? `${fmt(pct(by.assumed))}% used a default` : "from the drawings or your answers"}</dd>
+          <dd className="kpi-sub">{isList ? `${fmt(pct(by.assumed))}% used a default` : assumedIn ? "from the drawings or your answers" : "not on the drawings, so not counted"}</dd>
         </div>
         {wholeLife != null && (
           <div className="kpi">
@@ -422,13 +438,18 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
               <Sign kind="assumed" />
               {open.some((o) => !o.done) ? (
                 <a className="link no-print-link" href="#open">
-                  Still to confirm
+                  {assumedIn ? "Still to confirm" : "Left out until you confirm"}
                 </a>
               ) : (
                 "Still to confirm"
               )}{" "}
               <b>{fmt(pct(by.assumed))}%</b>
               {open.some((o) => !o.done) && <span className="muted">{open.filter((o) => !o.done).length} values</span>}
+            </li>
+            <li className="no-print">
+              <label className="check">
+                <input type="checkbox" checked={assumedIn} onChange={(e) => setAssumedIn(e.target.checked)} /> Count them at assumed values
+              </label>
             </li>
           </ul>
         </div>
@@ -583,7 +604,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
         <OpenItems
           report={R}
           items={open}
-          total={s.total}
+          total={full.total}
           choices={choices(R)}
           picks={picks}
           confirmed={confirmed}
@@ -756,6 +777,27 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
       {R.reused && R.reused.rows.length > 0 && <Reused reused={R.reused} />}
 
       <PileTable report={R} edits={pileEdits} kg={s.kg} onEdit={editPiles} onPage={showPage} />
+
+      {!isList && R.sheets.length > 0 && (
+        <section>
+          <h2>Drawing set check</h2>
+          <p>
+            <b className="num">{sheets.used.length}</b> of <b className="num">{R.sheets.length}</b> sheets feed a number in this report. {R.not_counted.length > 0 && `${R.not_counted.length} drawn layers have no carbon factor on file and are listed under Method and sources.`}
+          </p>
+          {sheets.unused.length > 0 && (
+            <details>
+              <summary>{sheets.unused.length} sheets feed no number: check none of them holds something to count</summary>
+              <ul className="sheet-list">
+                {sheets.unused.map((x) => (
+                  <li key={x.page}>
+                    <span className="code">{x.sheet_no}</span> {tidy(x.title)} <PageLinks report={R} page={x.page} onPage={showPage} />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
 
       <MaterialsTable
         ref={tableRef}

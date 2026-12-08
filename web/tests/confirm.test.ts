@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backing, openItems, shares } from "@/lib/confirm";
+import { backing, counted, openItems, sheetUse, shares } from "@/lib/confirm";
 import type { BoqRow, PileType, Report } from "@/lib/types";
 
 const row = (over: Partial<BoqRow>): BoqRow => ({ category: "Roof", assembly: "R1", item: "ROOFING PLACEHOLDER", qty: 10, unit: "m2", material: "steel_roofing", kgco2e: 100, status: "assumed", ...over });
@@ -58,5 +58,18 @@ describe("who stands behind each row", () => {
 
   it("adds up the shares", () => {
     expect(shares(backing(R, { ...none, confirmed: ["window_frame"] }), [500, 100, 300, 20, 30])).toEqual({ drawings: 500, yours: 50, assumed: 400 });
+  });
+
+  it("leaves out what is not on the drawings until the builder answers it", () => {
+    expect(counted([10, 10, 10, 10, 10], backing(R, { ...none, confirmed: ["window_frame"] }))).toEqual([10, 0, 0, 10, 10]);
+  });
+
+  it("says which sheets of the set feed a number and which do not", () => {
+    const S = report([row({ pages: [3, 11] }), row({ pages: [11] })], {
+      sheets: [{ sheet_no: "A000", title: "COVER SHEET", page: 2 }, { sheet_no: "A003", title: "ASSEMBLIES", page: 3 }, { sheet_no: "A101", title: "MAIN FLOOR PLAN", page: 11 }],
+    });
+    const use = sheetUse(S);
+    expect(use.used.map((x) => [x.sheet_no, x.rows])).toEqual([["A003", 1], ["A101", 2]]);
+    expect(use.unused.map((x) => x.sheet_no)).toEqual(["A000"]);
   });
 });

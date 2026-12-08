@@ -406,7 +406,7 @@ def item_row(item, factors, mixes, masses):
     qty, how, assumed = to_engine_qty(item, material, factors, masses)
     # template rows already say how they were counted
     notes = [n for n in (item.get("note") or "", "" if item.get("rule") else how, why) if n]
-    if why:
+    if why or item.get("assumed"):  # a reader (ifc.py) can say a row rests on a value it did not find
         assumed = True
     if material == "concrete":
         mix, mix_note, mix_assumed = pick_mix(text, mixes, num(item.get("strength_mpa")), item.get("air"))

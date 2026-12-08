@@ -209,8 +209,10 @@ export default function Settings() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   const place = String(new FormData(e.currentTarget).get("jurisdiction") ?? "").trim();
-                  const { jurisdiction: _old, ...rest } = prefs;
-                  savePrefs(defaults, place ? { ...rest, jurisdiction: place } : rest);
+                  const { jurisdiction: _old, include_assumed: _was, ...rest } = prefs;
+                  const next: Prefs = place ? { ...rest, jurisdiction: place } : rest;
+                  if (new FormData(e.currentTarget).get("assumed")) next.include_assumed = true;
+                  savePrefs(defaults, next);
                 }}
               >
                 <label>
@@ -222,6 +224,10 @@ export default function Settings() {
                     ))}
                   </datalist>
                   <span className="hint">Any place. Its limits come first on the report.</span>
+                </label>
+                <label className="check">
+                  <input name="assumed" type="checkbox" defaultChecked={prefs.include_assumed ?? false} key={String(prefs.include_assumed)} /> Count values that are not on the drawings
+                  <span className="hint">Off: a report counts only what is drawn or what you confirmed. On: it also counts our assumed value for the rest.</span>
                 </label>
                 <Row action={defaults} label="Save defaults" />
               </form>
