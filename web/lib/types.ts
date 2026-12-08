@@ -24,6 +24,8 @@ export interface BoqRow {
   source?: string; // how the quantity was got, e.g. "1.42 pt wall lines on A101"
   pile_type?: string; // screw pile rows: the type in Report.piles
   stages?: RowStages | null; // engine version 21 on; null = no life cycle data
+  // assumed rows: the value the drawings leave open, for the builder to confirm (engine version 24 on)
+  ask?: { key: string; question: string; default: string | number; unit?: string | null };
 }
 
 /** kgCO2e per unit of quantity for the stages after A1-A3 (engine stages.py). */

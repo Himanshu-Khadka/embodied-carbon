@@ -63,7 +63,6 @@ export function StagesTable({ stages, lines, area, on, onToggle }: Props) {
                 <span tabIndex={0} className="tip" data-tip={stageTip(stages, s.id)}>
                   {s.label}
                 </span>
-                {s.id !== "A1-A3" && <span className="muted"> · default rates</span>}
               </td>
               <td className="r num">{fmt(s.kg)}</td>
               <td className="r num">{area ? fmt(s.kg / area) : "–"}</td>
@@ -85,7 +84,7 @@ export function StagesTable({ stages, lines, area, on, onToggle }: Props) {
         </tfoot>
       </table>
       <p className="muted small">
-        Tick the stages to count. A1–A3 stays the headline. Module D (recycling credits) not counted.
+A1–A3 is always counted and stays the headline. Later stages use published default rates; tick the ones to count.
         {stages.not_estimated_kg > 0 && ` No A4–C4 for ${fmt(stages.not_estimated_kg)} kgCO₂e of rough per-m² rows.`}
       </p>
     </section>

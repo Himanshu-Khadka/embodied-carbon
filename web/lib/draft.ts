@@ -16,6 +16,7 @@ const Draft = z.object({
   walls: z.record(z.string(), z.number()), // wall id -> typed length
   picks: z.record(z.string(), z.string().optional()), // product picked per open choice
   piles: z.record(z.string(), Sizes), // pile type -> typed sizes
+  confirmed: z.array(z.string()).default([]), // open values the builder confirmed (lib/confirm.ts)
 });
 export type Draft = z.infer<typeof Draft>;
 

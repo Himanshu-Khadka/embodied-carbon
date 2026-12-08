@@ -24,7 +24,7 @@ rows the drawings leave open; anything the drawings name wins.
 from embodied_carbon.envelope import load_factors
 from embodied_carbon.piles import mass_kg, resize_report
 from embodied_carbon.stages import life_cycle
-from embodied_carbon.substitutions import rank_swaps
+from embodied_carbon.substitutions import OPEN, rank_swaps
 
 # role -> (basis, {material: label}); first material is not special
 ROLES = {
@@ -57,8 +57,6 @@ ROLES = {
 # lengths in common Alberta residential practice (one and two 4.5 m
 # sections, a 6 m shaft between).
 PILE_RANGE_M = (4.5, 9.0)
-# Notes that mean the product was our pick, not the drawings'.
-OPEN = ("picked", "not named", "PLACEHOLDER", "typical code build-up")
 
 
 def role_of(row):

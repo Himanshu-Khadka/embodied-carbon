@@ -1,5 +1,7 @@
 """Material swaps, ranked by kgCO2e saved on this house (Phase 5).
 
+Only swaps this house allows: see swappable().
+
 Swaps that raise the carbon are kept too (listed last), so the user sees
 both ways. Each swap also carries the material price change where both
 products have a retail price in data/factors/costs.csv (an estimate:
@@ -37,6 +39,25 @@ def units_bought(row, swap, factors):
     if swap["basis"] == "same_qty" and row["unit"] == "m2":
         return row["qty"]
     return None
+
+
+# Notes that mean the product was our pick, not the drawings' (ranges.py uses the same list).
+OPEN = ("picked", "not named", "PLACEHOLDER", "typical code build-up")
+# Replacements that burn: never offered for a layer the drawings call non-combustible.
+COMBUSTIBLE = {"vinyl_siding", "cellulose_dense_pack", "fibreglass_batt", "eps_insulation", "xps_insulation"}
+
+
+def swappable(row, swap):
+    """A swap is for this house only where it is allowed and the product is the drawings' own.
+
+    - a layer the drawings call NON-COMBUSTIBLE gets no combustible replacement;
+    - a product we picked ourselves (placeholder, not named) is an open choice
+      the builder answers, not something to swap away from.
+    """
+    drawn = row.get("item", "").upper().replace("NON COMBUSTIBLE", "NON-COMBUSTIBLE")
+    if swap["to"] in COMBUSTIBLE and "NON-COMBUSTIBLE" in drawn:
+        return False
+    return not (row.get("status") == "assumed" and any(w in row.get("note", "") for w in OPEN))
 
 
 def load_swaps(path=SWAPS_CSV):
@@ -77,7 +98,7 @@ def rank_swaps(boq, total_kg):
         cost_rows = []  # [BoQ row index, CAD change], so edits can rescale it
         for i, row in enumerate(boq):
             kg, factor = new_kg(row, swap, factors, mixes)
-            if kg is None:
+            if kg is None or not swappable(row, swap):
                 continue
             before += row["kgco2e"]
             after += kg

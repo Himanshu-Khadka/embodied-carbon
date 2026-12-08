@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { why } from "@/components/MaterialsTable";
+import { why } from "@/lib/text";
 import { elementOf } from "@/lib/elements";
 import { floorOf, floorStops, sourcesOf } from "@/lib/floors";
 import { matches, sameFocus } from "@/lib/focus";

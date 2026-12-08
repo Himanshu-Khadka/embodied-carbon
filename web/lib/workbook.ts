@@ -3,7 +3,9 @@
 // for), every material row with its sheet and page, and the lower-carbon alternatives.
 // Same numbers as the screen: edits, swaps and picks included.
 
-import { lifeCycle, rowKg, swapCost } from "./carbon";
+import { lifeCycle, rowKg, shownStatus, swapCost } from "./carbon";
+import type { Backing } from "./confirm";
+import type { Limit } from "./prefs";
 import { dwellings } from "./dwellings";
 import { elementIn, elementsFor } from "./elements";
 import { FAMILIES, familyOf } from "./families";
@@ -23,18 +25,20 @@ interface Input {
   facts: Facts;
   picks?: Record<number, number>;
   stagesOn?: Set<string>;
+  backing?: Backing[]; // who stands behind each row (lib/confirm.ts)
+  limits?: Limit[]; // the builder's own limits, from Settings
   date?: string; // yyyy-mm-dd, for tests
 }
 
-export function workbookSheets({ report: R, qty, active, facts, picks = {}, stagesOn, date }: Input): Sheet[] {
+export function workbookSheets({ report: R, qty, active, facts, picks = {}, stagesOn, date, backing, limits }: Input): Sheet[] {
   const kg = rowKg(R, qty, active, true, picks);
   const total = kg.reduce((a, x) => a + x, 0);
   const area = +facts.area || R.floor_area_m2;
   const units = dwellings(facts.units, R.name);
   const stages = lifeCycle(R, qty, total, area);
   const wholeLife = stages ? stages.reduce((a, s) => a + s.kg, 0) : null;
-  const byStatus: Record<Status, number> = { measured: 0, inferred: 0, assumed: 0 };
-  R.boq.forEach((row, i) => (byStatus[row.status] += kg[i]));
+  const byStatus: Record<Status | "confirmed", number> = { measured: 0, inferred: 0, assumed: 0, confirmed: 0 };
+  R.boq.forEach((row, i) => (byStatus[shownStatus(row.status, backing?.[i])] += kg[i]));
   const share = (v: number) => v / (total || 1);
   const today = date ?? new Date().toISOString().slice(0, 10);
 
@@ -58,6 +62,7 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
   summary.push(
     ["Measured from drawings", pct(share(byStatus.measured))],
     ["Inferred from schedules and notes", pct(share(byStatus.inferred))],
+    ["Not on the drawings, confirmed by the builder", pct(share(byStatus.confirmed))],
     ["Assumed", pct(share(byStatus.assumed))],
   );
   if (stages) {
@@ -65,8 +70,8 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
     for (const s of stages) summary.push([`${s.id} ${s.label}`, int(s.kg), area ? { v: s.kg / area, s: "dec" } : "–", stagesOn ? (stagesOn.has(s.id) ? "yes" : "no") : "yes"]);
     summary.push([b("A1–C4 whole life (module D not counted)"), { v: Math.round(wholeLife!), s: "bold-int" }, area ? { v: wholeLife! / area, s: "dec" } : "–"]);
   }
-  summary.push([], [b("City limit"), b("Stages"), b("Limit, kgCO₂e/m²"), b("This design"), b("Result"), b("Source")]);
-  for (const r of checkTargets(total, wholeLife, area)) {
+  summary.push([], [b("Carbon limit"), b("Stages"), b("Limit, kgCO₂e/m²"), b("This design"), b("Result"), b("Source")]);
+  for (const r of checkTargets(total, wholeLife, area, limits)) {
     const t = r.target;
     summary.push([
       `${t.place}: ${t.name}`,
@@ -74,7 +79,7 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
       t.limit,
       r.value == null ? "–" : { v: r.value, s: "dec" },
       resultText(r),
-      `${t.source.title}, ${t.source.section}. ${t.source.url} (read ${t.source.checked})`,
+      t.own ? t.source.title : `${t.source.title}, ${t.source.section}. ${t.source.url} (read ${t.source.checked})`,
     ]);
   }
   summary.push(["Cities divide by heated floor area; check the floor area above matches their rule."]);
@@ -124,7 +129,7 @@ export function workbookSheets({ report: R, qty, active, facts, picks = {}, stag
       row.unit,
       row.material,
       int(kg[i]),
-      row.status,
+      shownStatus(row.status, backing?.[i]),
       qty[i] !== row.qty ? `drawings: ${+row.qty.toFixed(3)}` : "",
       floorOf(R, i),
       row.sheets,

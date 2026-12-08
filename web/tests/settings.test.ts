@@ -47,7 +47,11 @@ describe.skipIf(!TEST_DB)("settings (database)", () => {
     const res = await prefs.PUT(req("/api/account/prefs", { jurisdiction: "Alberta", pile_length_m: 7.5 }, { method: "PUT" }));
     expect(res.status).toBe(200);
     expect(await (await prefs.GET()).json()).toEqual({ prefs: { jurisdiction: "Alberta", pile_length_m: 7.5 } });
-    expect((await prefs.PUT(req("/api/account/prefs", { jurisdiction: "Mars" }, { method: "PUT" }))).status).toBe(400);
+    expect((await prefs.PUT(req("/api/account/prefs", { build: { roofing: "gold_leaf" } }, { method: "PUT" }))).status).toBe(400);
+    expect((await prefs.PUT(req("/api/account/prefs", { limits: [{ place: "Bavaria", scope: "A1-A3", limit: 0 }] }, { method: "PUT" }))).status).toBe(400);
+    const own = { jurisdiction: "Bavaria", build: { roofing: "asphalt_shingles" }, limits: [{ place: "Bavaria", scope: "A1-A3", limit: 180 }] };
+    expect((await prefs.PUT(req("/api/account/prefs", own, { method: "PUT" }))).status).toBe(200);
+    expect(await (await prefs.GET()).json()).toEqual({ prefs: own });
     expect((await prefs.PUT(req("/api/account/prefs", { pile_length_m: 500 }, { method: "PUT" }))).status).toBe(400);
     expect((await prefs.PUT(req("/api/account/prefs", { admin: true }, { method: "PUT" }))).status).toBe(400);
   });

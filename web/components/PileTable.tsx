@@ -61,7 +61,7 @@ export function PileTable({
   };
   const changed = Object.keys(edits).length > 0;
   return (
-    <section>
+    <section id="piles" style={{ scrollMarginTop: 24 }}>
       <h2>Screw piles</h2>
       <table className="plain piles">
         <thead>

@@ -303,3 +303,31 @@ def test_page_picture_is_capped_on_its_long_side(kept):
     png = client.get(f"/api/drawings/{sha}/page/1").content
     pix = pymupdf.Pixmap(png)
     assert max(pix.width, pix.height) <= web.PAGE_LONG_SIDE_PX
+
+
+def lettered_pdf():
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=400)
+    page.insert_text((60, 100), "LIGHT-WEIGHT CLADDING PLACE HOLDER", fontsize=10)
+    page.insert_text((300, 300), "W2", fontsize=10)
+    page.insert_text((400, 300), "W20", fontsize=10)
+    return doc.tobytes()
+
+
+def test_words_of_a_row_are_found_on_the_page(kept):
+    sha = keep(lettered_pdf())
+    boxes = client.get(f"/api/drawings/{sha}/find/1", params={"q": "light-weight cladding place holder"}).json()["boxes"]
+    assert len(boxes) == 1
+    x0, y0, x1, y1 = boxes[0]
+    assert 0.09 < x0 < 0.11 and 0.2 < y0 < y1 < 0.27 and x1 > 0.3  # as fractions of the page
+
+
+def test_tag_is_found_when_the_words_are_not(kept):
+    sha = keep(lettered_pdf())
+    find = lambda **q: client.get(f"/api/drawings/{sha}/find/1", params=q).json()["boxes"]  # noqa: E731
+    assert len(find(q="NO SUCH WORDS", tag="W2")) == 1  # the whole tag only: W20 is another wall type
+    assert find(q="NO SUCH WORDS") == [] and find() == []
+    assert client.get(f"/api/drawings/{sha}/find/2", params={"q": "W2"}).status_code == 404
+

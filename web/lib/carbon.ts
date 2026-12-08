@@ -4,6 +4,7 @@
 import { FAMILIES, type Family, familyOf } from "./families";
 import { floorOf } from "./floors";
 import type { ActiveSwaps, Facts, Report, Status, Swap } from "./types";
+import type { Backing } from "./confirm";
 
 /** kgCO2e of each BoQ row with edited quantities and (optionally) active swaps.
  * `picks` (row -> multiplier) are products chosen for layers the drawings leave
@@ -118,7 +119,12 @@ export function lifeCycle(r: Report, qty: number[], a13: number, area: number): 
   return st.modules.map((m) => ({ id: m.id, label: m.label, kg: kg[m.id] ?? m.kg }));
 }
 
-export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts, picks: Record<number, number> = {}, stagesOn?: Set<string>): string {
+/** A row's status as shown: an assumed value the builder confirmed or answered is "confirmed". */
+export function shownStatus(status: Status, backing?: Backing): Status | "confirmed" {
+  return status === "assumed" && backing === "yours" ? "confirmed" : status;
+}
+
+export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Facts, picks: Record<number, number> = {}, stagesOn?: Set<string>, backing?: Backing[]): string {
   const kg = rowKg(r, qty, active, true, picks);
   const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const head = ["category", "assembly", "item", "qty", "unit", "material", "kgco2e", "status", "edited", "floor", "sheets", "pdf pages", "source", "note", "factor"];
@@ -126,7 +132,7 @@ export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Fac
     r.boq.map((row, i) =>
       [
         row.category, row.assembly, row.item, qty[i].toFixed(3), row.unit, row.material,
-        kg[i].toFixed(1), row.status,
+        kg[i].toFixed(1), shownStatus(row.status, backing?.[i]),
         qty[i] !== row.qty ? `yes (drawings: ${row.qty.toFixed(3)})` : "",
         floorOf(r, i), row.sheets, (row.pages ?? []).join(" "), row.source, row.note, row.factor,
       ].map(cell).join(","),
