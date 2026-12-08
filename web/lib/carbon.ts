@@ -133,7 +133,7 @@ export function boqCsv(r: Report, qty: number[], active: ActiveSwaps, facts: Fac
       [
         row.category, row.assembly, row.item, qty[i].toFixed(3), row.unit, row.material,
         kg[i].toFixed(1), shownStatus(row.status, backing?.[i]),
-        qty[i] !== row.qty ? `yes (drawings: ${row.qty.toFixed(3)})` : "",
+        backing?.[i] === "assumed" && qty[i] === 0 ? "left out: not on the drawings" : qty[i] !== row.qty ? `yes (drawings: ${row.qty.toFixed(3)})` : "",
         floorOf(r, i), row.sheets, (row.pages ?? []).join(" "), row.source, row.note, row.factor,
       ].map(cell).join(","),
     ),

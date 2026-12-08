@@ -61,3 +61,19 @@ export function shares(b: Backing[], kg: number[]): Record<Backing, number> {
   b.forEach((x, i) => (out[x] += kg[i]));
   return out;
 }
+
+/** Quantities the totals count: a value that is not on the drawings stays out until the builder answers it. */
+export function counted(qty: number[], b: Backing[]): number[] {
+  return qty.map((q, i) => (b[i] === "assumed" ? 0 : q));
+}
+
+/** Which sheets of the set feed at least one row, and which feed none (cover sheets, details, or something missed). */
+export function sheetUse(r: Report): { used: (Report["sheets"][number] & { rows: number })[]; unused: Report["sheets"] } {
+  const rows = new Map<number, number>();
+  for (const row of r.boq) for (const p of new Set(row.pages ?? [])) rows.set(p, (rows.get(p) ?? 0) + 1);
+  for (const plan of r.plans) if (plan.page && !rows.has(plan.page)) rows.set(plan.page, 0);
+  return {
+    used: r.sheets.filter((x) => rows.has(x.page)).map((x) => ({ ...x, rows: rows.get(x.page) ?? 0 })),
+    unused: r.sheets.filter((x) => !rows.has(x.page)),
+  };
+}

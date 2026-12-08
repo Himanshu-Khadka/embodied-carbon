@@ -240,7 +240,7 @@ export default function Home() {
       </TopBar>
       <main>
         {report ? (
-          <Results key={loads} report={report} jurisdiction={prefs.jurisdiction ?? ""} limits={prefs.limits} onStartOver={() => setLoads((n) => n + 1)} />
+          <Results key={loads} report={report} jurisdiction={prefs.jurisdiction ?? ""} limits={prefs.limits} countAssumed={prefs.include_assumed} onStartOver={() => setLoads((n) => n + 1)} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} onCancel={home} />
         ) : listing ? (

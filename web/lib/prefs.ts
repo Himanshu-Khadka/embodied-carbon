@@ -42,6 +42,7 @@ export const Prefs = z.object({
   pile_helix_mm: z.number().min(100).max(1000).optional(), // helix plate diameter
   build: z.object({ cladding: product("cladding"), roofing: product("roofing"), cavity: product("cavity"), loose_fill: product("loose_fill"), rigid: product("rigid") }).strict().optional(),
   limits: z.array(Limit).max(10).optional(),
+  include_assumed: z.boolean().optional(), // count values that are not on the drawings at their assumed value
 });
 export type Prefs = z.infer<typeof Prefs>;
 
