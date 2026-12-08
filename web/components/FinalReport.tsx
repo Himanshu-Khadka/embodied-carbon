@@ -25,11 +25,13 @@ interface Props {
   materials: Slice[];
   floors: Stop[]; // index 0 is the whole house
   byStatus: Record<Status, number>;
+  yours: number; // kg behind the builder's own answers (lib/confirm.ts)
+  assumed: number; // kg still assumed after those answers
   swaps: { label: string; factor: string; saved: number; cad: number | null }[]; // saved < 0: adds carbon
   saved: number; // net of all swaps; negative = swaps added carbon
   swapCad: number; // material price change of the priced swaps
   edits: number;
-  top: { item: string; floor: string; kg: number; status: Status }[]; // largest rows first
+  top: { item: string; floor: string; kg: number; status: string }[]; // largest rows first
 }
 
 const noop = () => {};
@@ -108,12 +110,16 @@ export function FinalReport(p: Props) {
                 <td>{fmt(share(p.byStatus.measured))}%</td>
               </tr>
               <tr>
-                <th>Inferred from schedules and notes</th>
-                <td>{fmt(share(p.byStatus.inferred))}%</td>
+                <th>Worked out from schedules and notes</th>
+                <td>{fmt(share(p.total - p.byStatus.measured - p.yours - p.assumed))}%</td>
+              </tr>
+              <tr>
+                <th>Not on the drawings, confirmed by the builder</th>
+                <td>{fmt(share(p.yours))}%</td>
               </tr>
               <tr>
                 <th>Assumed</th>
-                <td>{fmt(share(p.byStatus.assumed))}%</td>
+                <td>{fmt(share(p.assumed))}%</td>
               </tr>
             </tbody>
           </table>
@@ -200,8 +206,7 @@ export function FinalReport(p: Props) {
               return (local.length ? local : [...local, ...other]).map((r) => (
                 <span key={r.target.id} className="fr-line">
                   {r.target.place}, {r.target.name} ({r.target.scope.replace("-", "–")}): limit {r.target.limit} kgCO₂e/m²
-                  {r.value != null && `, this design ${fmt(r.value)}`}. <b>{resultText(r)}.</b> Source: {r.target.source.title},{" "}
-                  {r.target.source.section}.
+                  {r.value != null && `, this design ${fmt(r.value)}`}. <b>{resultText(r)}.</b> Source: {r.target.own ? "your own limit" : `${r.target.source.title}, ${r.target.source.section}`}.
                 </span>
               ));
             })()}

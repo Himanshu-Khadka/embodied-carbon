@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { pageImage, pagesNamed, pdfAt } from "@/lib/source";
+import { findFor, findUrl, pageImage, pagesNamed, pdfAt } from "@/lib/source";
+
+describe("what to box on a page", () => {
+  it("looks for the row as drawn, and for its type tag", () => {
+    expect(findFor({ item: "LIGHT-WEIGHT CLADDING PLACE HOLDER", assembly: "W2" })).toEqual({ q: "LIGHT-WEIGHT CLADDING PLACE HOLDER", tag: "W2" });
+    expect(findFor({ item: "WB01 WINDOW TYPE B CASEMENT x4", assembly: "OPEN" }).tag).toBe("WB01");
+  });
+
+  it("asks only when the drawing set is on file", () => {
+    expect(findUrl({}, 3, { q: "a", tag: "W2" })).toBeNull();
+    expect(findUrl({ drawing: "/api/source/sample/S" }, 3, { q: "a b", tag: "W2" })).toBe("/api/source/sample/S/find/3?q=a+b&tag=W2");
+  });
+});
 
 describe("source links", () => {
   it("opens the kept PDF at the page a number came from", () => {

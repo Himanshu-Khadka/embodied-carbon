@@ -2,6 +2,7 @@ import { engine, fail } from "@/lib/engine";
 import { crossSite } from "@/lib/security";
 import { authMode, userFromRequest } from "@/lib/session";
 import { getPrefs } from "@/lib/accounts";
+import { profileOf } from "@/lib/prefs";
 import { log } from "@/lib/log";
 import { dropUnused, isSha, sweepDrawings } from "@/lib/drawings";
 import { saveProject } from "@/lib/projects";
@@ -33,9 +34,9 @@ export async function POST(req: Request) {
   const asked = new URL(req.url).searchParams.get("engine");
   const params = new URLSearchParams();
   if (asked === "rules" || asked === "api") params.set("engine", asked);
-  // the account's default pile length fills only sizes the drawings leave out (engine: ranges.apply_profile)
-  const prefs = authMode() === "accounts" ? await getPrefs(user.id) : {};
-  if (prefs.pile_length_m) params.set("profile", JSON.stringify({ name: "account default", pile_length_m: prefs.pile_length_m }));
+  // the account's usual build fills only what the drawings leave open (engine: ranges.apply_profile)
+  const profile = authMode() === "accounts" ? profileOf(await getPrefs(user.id)) : null;
+  if (profile) params.set("profile", JSON.stringify(profile));
   // with accounts the engine keeps the PDF, so the saved report can open the page a number came from
   if (authMode() === "accounts") params.set("keep", "1");
   const query = params.size ? `?${params}` : "";

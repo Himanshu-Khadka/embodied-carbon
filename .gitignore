@@ -29,3 +29,6 @@ data/out/
 data/external/
 # Trained models
 models/
+
+# Claude Code agent worktrees
+.claude/worktrees/

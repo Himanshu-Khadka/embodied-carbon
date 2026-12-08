@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ErrorLine, postJson } from "@/components/AuthForm";
-import { JURISDICTIONS } from "@/lib/prefs";
+import { BUILD, JURISDICTIONS, type Limit, type Prefs, readPrefs, ROLES } from "@/lib/prefs";
 import { TopBar } from "@/components/TopBar";
 
 // Settings: one report sheet, one section per topic, each with its own save.
@@ -14,10 +14,6 @@ interface User {
   name: string;
   plan: string;
   verified: boolean;
-}
-interface Prefs {
-  jurisdiction?: string;
-  pile_length_m?: number;
 }
 interface Key {
   id: string;
@@ -71,7 +67,7 @@ export default function Settings() {
     const data = res ? await res.json().catch(() => ({})) : {};
     if (!res?.ok) return setUnavailable(data.detail ?? "Settings are not available.");
     setUser(data.user);
-    setPrefs(data.prefs ?? {});
+    setPrefs(readPrefs(JSON.stringify(data.prefs ?? {})));
     fetch("/api/keys").then((r) => r.json()).then((d) => setKeys(d.keys ?? [])).catch(() => {});
     fetch("/api/account/sessions").then((r) => r.json()).then((d) => setSessions(d.sessions ?? [])).catch(() => {});
   }, []);
@@ -82,6 +78,17 @@ export default function Settings() {
   const profile = useAction();
   const password = useAction();
   const defaults = useAction();
+  const build = useAction();
+  const limits = useAction();
+  const [ownLimits, setOwnLimits] = useState<Limit[] | null>(null); // the limits being edited; null = as saved
+  const savePrefs = (action: ReturnType<typeof useAction>, next: Prefs) =>
+    action.run(async () => {
+      const r = await postJson("/api/account/prefs", next, "PUT");
+      if (!r.ok) return fail(r, "Could not save.");
+      setPrefs(next);
+      setOwnLimits(null);
+      return null;
+    });
   const keyAct = useAction();
   const devices = useAction();
   const del = useAction();
@@ -196,39 +203,128 @@ export default function Settings() {
 
               </Section>
 
-              <Section id="defaults" title="Report defaults" note="Filled in on every new report. The drawings win where they give a value.">
+              <Section id="defaults" title="Report defaults" note="Filled in on every new report.">
+              <form
+                className="set-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const place = String(new FormData(e.currentTarget).get("jurisdiction") ?? "").trim();
+                  const { jurisdiction: _old, ...rest } = prefs;
+                  savePrefs(defaults, place ? { ...rest, jurisdiction: place } : rest);
+                }}
+              >
+                <label>
+                  Jurisdiction
+                  <input name="jurisdiction" list="set-places" maxLength={60} defaultValue={prefs.jurisdiction ?? ""} key={prefs.jurisdiction ?? ""} placeholder="Province, state, country or city" />
+                  <datalist id="set-places">
+                    {JURISDICTIONS.filter(Boolean).map((j) => (
+                      <option key={j} value={j} />
+                    ))}
+                  </datalist>
+                  <span className="hint">Any place. Its limits come first on the report.</span>
+                </label>
+                <Row action={defaults} label="Save defaults" />
+              </form>
+
+              </Section>
+
+              <Section id="build" title="Your usual build" note="What you build when the drawings leave it open. Used on every new report in place of our assumption; the drawings win where they give a value.">
               <form
                 className="set-form"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
-                  const pile = String(f.get("pile") ?? "").trim();
-                  const next: Prefs = { jurisdiction: String(f.get("jurisdiction") ?? "") };
-                  if (pile) next.pile_length_m = Number(pile);
-                  defaults.run(async () => {
-                    const r = await postJson("/api/account/prefs", next, "PUT");
-                    if (!r.ok) return fail(r, "Could not save.");
-                    setPrefs(next);
-                    return null;
-                  });
+                  const num = (k: string) => (String(f.get(k) ?? "").trim() ? Number(f.get(k)) : undefined);
+                  const chosen = Object.fromEntries(ROLES.map((r) => [r, String(f.get(r) ?? "")]).filter(([, v]) => v));
+                  const { pile_length_m: _l, pile_helices: _h, pile_helix_mm: _d, build: _b, ...rest } = prefs;
+                  const next: Prefs = { ...rest };
+                  const [length, helices, helix] = [num("pile"), num("helices"), num("helix")];
+                  if (length) next.pile_length_m = length;
+                  if (helices) next.pile_helices = helices;
+                  if (helix) next.pile_helix_mm = helix;
+                  if (Object.keys(chosen).length) next.build = chosen;
+                  savePrefs(build, next);
                 }}
               >
                 <label>
-                  Jurisdiction
-                  <select name="jurisdiction" defaultValue={prefs.jurisdiction ?? ""} key={prefs.jurisdiction ?? ""}>
-                    {JURISDICTIONS.map((j) => (
-                      <option key={j} value={j}>
-                        {j || "Not set"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
                   Screw pile length, m
                   <input name="pile" type="number" min={1} max={30} step={0.1} defaultValue={prefs.pile_length_m ?? ""} key={prefs.pile_length_m ?? "none"} placeholder="6" />
-                  <span className="hint">Used when the drawings don&apos;t give it.</span>
+                  <span className="hint">From your piling supplier. Drawings rarely give it.</span>
                 </label>
-                <Row action={defaults} label="Save defaults" />
+                <label>
+                  Helix plates per pile
+                  <input name="helices" type="number" min={1} max={4} step={1} defaultValue={prefs.pile_helices ?? ""} key={`h${prefs.pile_helices ?? ""}`} placeholder="1" />
+                </label>
+                <label>
+                  Helix plate diameter, mm
+                  <input name="helix" type="number" min={100} max={1000} step={1} defaultValue={prefs.pile_helix_mm ?? ""} key={`d${prefs.pile_helix_mm ?? ""}`} placeholder="356" />
+                </label>
+                {ROLES.map((role) => (
+                  <label key={role}>
+                    {BUILD[role].label}
+                    <select name={role} defaultValue={prefs.build?.[role] ?? ""} key={prefs.build?.[role] ?? ""}>
+                      <option value="">Not set</option>
+                      {Object.entries(BUILD[role].options).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <Row action={build} label="Save usual build" />
+              </form>
+
+              </Section>
+
+              <Section id="limits" title="Your limits" note="Carbon limits for a city, country or client we have none on file for. Checked on every report.">
+              <form
+                className="set-form set-limits"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const kept = (ownLimits ?? prefs.limits ?? []).filter((l) => l.place.trim() && l.limit > 0);
+                  const { limits: _old, ...rest } = prefs;
+                  savePrefs(limits, kept.length ? { ...rest, limits: kept } : rest);
+                }}
+              >
+                {(ownLimits ?? prefs.limits ?? []).map((l, i, all) => {
+                  const set = (change: Partial<Limit>) => setOwnLimits(all.map((x, k) => (k === i ? { ...x, ...change } : x)));
+                  return (
+                    <fieldset key={i}>
+                      <legend>Limit {i + 1}</legend>
+                      <label>
+                        Place
+                        <input value={l.place} maxLength={60} required onChange={(e) => set({ place: e.target.value })} placeholder="Denver, Bavaria, a client" />
+                      </label>
+                      <label>
+                        Name
+                        <input value={l.name ?? ""} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder="Optional" />
+                      </label>
+                      <label>
+                        Stages
+                        <select value={l.scope} onChange={(e) => set({ scope: e.target.value === "A1-C4" ? "A1-C4" : "A1-A3" })}>
+                          <option value="A1-A3">A1–A3, materials</option>
+                          <option value="A1-C4">A1–C4, whole life</option>
+                        </select>
+                      </label>
+                      <label>
+                        Limit, kgCO₂e/m²
+                        <input type="number" min={1} max={5000} step={1} required value={l.limit || ""} onChange={(e) => set({ limit: Number(e.target.value) })} />
+                      </label>
+                      <button type="button" className="link" onClick={() => setOwnLimits(all.filter((_, k) => k !== i))}>
+                        Remove
+                      </button>
+                    </fieldset>
+                  );
+                })}
+                {(ownLimits ?? prefs.limits ?? []).length < 10 && (
+                  <div className="set-row">
+                    <button type="button" className="btn" onClick={() => setOwnLimits([...(ownLimits ?? prefs.limits ?? []), { place: "", scope: "A1-A3", limit: 0 }])}>
+                      Add a limit
+                    </button>
+                  </div>
+                )}
+                <Row action={limits} label="Save limits" />
               </form>
 
               </Section>
@@ -389,6 +485,8 @@ const SECTIONS: [string, string][] = [
   ["profile", "Profile"],
   ["password", "Password"],
   ["defaults", "Report defaults"],
+  ["build", "Your usual build"],
+  ["limits", "Your limits"],
   ["keys", "API keys"],
   ["devices", "Devices"],
   ["delete", "Delete account"],

@@ -233,6 +233,25 @@ def status_of(t):
     return "assumed" if any(t["from"].get(k) == "assumed" for k in SIZES) else "inferred"
 
 
+ASKS = {  # size -> (key, question, unit); the first one not on the drawings is asked
+    "length_m": ("pile_length_m", "How long are the screw piles?", "m"),
+    "helix_mm": ("pile_helix_mm", "What is the helix diameter of the screw piles?", "mm"),
+    "helices": ("pile_helices", "How many helices does each screw pile have?", None),
+    "od_mm": ("pile_pipe_mm", "What is the outside diameter of the pile pipe?", "mm"),
+    "wall_mm": ("pile_wall_mm", "What is the wall thickness of the pile pipe?", "mm"),
+    "helix_t_mm": ("pile_helix_thickness_mm", "How thick is the helix plate?", "mm"),
+}
+
+
+def ask_of(t: dict) -> dict | None:
+    """What to ask the builder about a pile type: its first size that is not
+    on the drawings (length first: the shaft is nearly all of the steel)."""
+    for size, (key, question, unit) in ASKS.items():
+        if t["from"].get(size) == "assumed":
+            return {"key": key, "question": question, "default": t[size], "unit": unit}
+    return None
+
+
 def resize_report(data, given, source="entered", only_assumed=False):
     """The report's pile types and BoQ rows with new sizes. Each pile row's
     steel and carbon scale with the steel in one pile; the rest of the
@@ -254,5 +273,8 @@ def resize_report(data, given, source="entered", only_assumed=False):
         row["kgco2e"] *= ratio
         row["note"] = describe(t)
         row["status"] = status_of(t)
+        row.pop("ask", None)
+        if ask_of(t):
+            row["ask"] = ask_of(t)
         changed.append(row["item"])
     return data | {"boq": boq, "piles": new}, changed

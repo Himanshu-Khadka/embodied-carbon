@@ -8,6 +8,7 @@ import { type SavedProject, type Stage, Start } from "@/components/Start";
 import { type Place, placeOf, urlOf } from "@/lib/place";
 import { pdfAt } from "@/lib/source";
 import type { Report } from "@/lib/types";
+import { type Prefs, readPrefs } from "@/lib/prefs";
 import { uploadPdf } from "@/lib/upload";
 import { TopBar } from "@/components/TopBar";
 import { Compare, type Meta } from "@/components/Compare";
@@ -23,7 +24,7 @@ export default function Home() {
   const picker = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [accounts, setAccounts] = useState(false); // saved projects exist only with accounts
-  const [jurisdiction, setJurisdiction] = useState(""); // account default for new reports
+  const [prefs, setPrefs] = useState<Prefs>({}); // account defaults for new reports, and the builder's own limits
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [compare, setCompare] = useState<{ ids: [string, string]; a: Report; b: Report } | null>(null);
   const [listing, setListing] = useState(false); // the material list page (no drawing set)
@@ -58,7 +59,7 @@ export default function Home() {
     loadProjects();
     fetch("/api/account/prefs")
       .then((r) => (r.ok ? r.json() : { prefs: {} }))
-      .then((d) => setJurisdiction(d.prefs?.jurisdiction ?? ""))
+      .then((d) => setPrefs(readPrefs(JSON.stringify(d.prefs ?? {}))))
       .catch(() => {});
     fetch("/api/samples")
       .then((r) => (r.ok ? r.json() : []))
@@ -239,7 +240,7 @@ export default function Home() {
       </TopBar>
       <main>
         {report ? (
-          <Results key={loads} report={report} jurisdiction={jurisdiction} onStartOver={() => setLoads((n) => n + 1)} />
+          <Results key={loads} report={report} jurisdiction={prefs.jurisdiction ?? ""} limits={prefs.limits} onStartOver={() => setLoads((n) => n + 1)} />
         ) : stage.kind === "uploading" || stage.kind === "reading" ? (
           <Loading stage={stage} onCancel={home} />
         ) : listing ? (

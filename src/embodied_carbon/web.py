@@ -165,6 +165,35 @@ def page_png(path, n):
     return Response(png, media_type="image/png")
 
 
+MAX_BOXES = 200  # a tag like "W2" can sit on a plan dozens of times; more than this is noise
+
+
+def page_find(path, n, q, tag):
+    """Where on page n (from 1) a report row's source is written, so the page
+    view can box it: the row's own words `q` as drawn, else the whole-word
+    `tag` (W2, WB01). Boxes are [x0, y0, x1, y1] as fractions of the page."""
+    with pymupdf.open(path) as doc:
+        if not 1 <= n <= doc.page_count:
+            raise HTTPException(404, f"no page {n} in this drawing set")
+        page = doc[n - 1]
+        found = page.search_for(q[:200]) if q.strip() else []
+        if not found and tag:
+            found = [pymupdf.Rect(w[:4]) for w in page.get_text("words") if w[4] == tag]
+        w, h = page.rect.width, page.rect.height
+        shown = [r * page.rotation_matrix for r in found[:MAX_BOXES]]  # as the page picture shows it
+        return {"boxes": [[r.x0 / w, r.y0 / h, r.x1 / w, r.y1 / h] for r in shown]}
+
+
+@app.get("/api/samples/{name}/find/{n}")
+def sample_find(name: str, n: int, q: str = "", tag: str = ""):
+    return page_find(sample_path(name), n, q, tag)
+
+
+@app.get("/api/drawings/{sha}/find/{n}")
+def drawing_find(sha: str, n: int, q: str = "", tag: str = ""):
+    return page_find(kept_path(sha), n, q, tag)
+
+
 @app.get("/api/drawings")
 def drawings_kept():
     """Every kept set and how long ago it was last uploaded, so the front end can

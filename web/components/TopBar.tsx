@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-// One app bar for every signed-in page: mark and wordmark, the two places (Reports, API),
-// page actions passed in as children, then the account links.
+// The shell of every signed-in page: a rail with the mark, the places and the account,
+// and a work bar for the page's own actions (passed in as children).
 
 export type Place = "reports" | "api" | "settings";
 
@@ -23,7 +23,7 @@ export function TopBar({ place, user, children }: { place?: Place; user?: string
 
   return (
     <header className="appbar">
-      <div className="appbar-in">
+      <div className="rail">
         <Link className="brand" href="/" aria-label="Carbon Ledger, reports">
           <Mark />
           <span>Carbon Ledger</span>
@@ -35,17 +35,17 @@ export function TopBar({ place, user, children }: { place?: Place; user?: string
           <Link href="/developers" aria-current={place === "api" ? "page" : undefined}>
             API
           </Link>
+          {me && (
+            <Link href="/settings" aria-current={place === "settings" ? "page" : undefined}>
+              Settings
+            </Link>
+          )}
         </nav>
-        <span className="spacer" />
-        {children && <div className="appbar-actions">{children}</div>}
         {me && (
           <div className="account">
             <span className="who" title={`Signed in as ${me}`}>
               {me}
             </span>
-            <Link href="/settings" aria-current={place === "settings" ? "page" : undefined}>
-              Settings
-            </Link>
             <button
               className="link quiet-link"
               onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(() => window.location.assign("/login"))}
@@ -55,17 +55,18 @@ export function TopBar({ place, user, children }: { place?: Place; user?: string
           </div>
         )}
       </div>
+      {children && <div className="workbar">{children}</div>}
     </header>
   );
 }
 
-/** The mark: a ledger page, two ruled lines and a total line. Brand green, no gradient. */
-export function Mark({ size = 20 }: { size?: number }) {
+/** The mark: the three signs every number wears. Square: read from the drawings. Circle: the builder's answer. Triangle: still to confirm. */
+export function Mark({ size = 22 }: { size?: number }) {
   return (
-    <svg className="mark" width={size} height={size} viewBox="0 0 20 20" aria-hidden>
-      <rect width="20" height="20" rx="3" fill="var(--brand)" />
-      <path d="M5 6.5h10M5 10h10" stroke="var(--paper)" strokeWidth="1.4" opacity="0.6" />
-      <path d="M5 14h10" stroke="var(--paper)" strokeWidth="2" />
+    <svg className="mark" width={size} height={size} viewBox="0 0 22 22" aria-hidden>
+      <rect x="1" y="1" width="9" height="9" fill="var(--sign-drawn)" />
+      <circle cx="16.5" cy="5.5" r="4.5" fill="var(--sign-yours)" />
+      <path d="M11 12.5 20 21H2z" fill="var(--sign-open)" />
     </svg>
   );
 }

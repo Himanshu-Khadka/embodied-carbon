@@ -28,3 +28,11 @@ export function note(text: string): string {
 export function arrows(text: string): string {
   return text.replace(/\s*->\s*/g, " → ");
 }
+
+// Why an assumed row is assumed, from the engine's note ("Pile length NOT ON DRAWINGS: 6 m used").
+export function why(r: { note?: string; source?: string }): string {
+  const text = r.note || r.source || "";
+  if (!text || /^NOT ON DRAWINGS, assumed value/.test(text)) return "not on the drawings";
+  // "NOT ON DRAWINGS: typical foundation assumed" reads as "Not on drawings: typical foundation assumed"
+  return text.replace(/\s+/g, " ").replace(/NOT ON DRAWINGS/g, "not on drawings").replace(/^not/, "Not").trim();
+}

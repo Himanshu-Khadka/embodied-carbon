@@ -16,7 +16,7 @@ export function TargetsTable({ results, jurisdiction }: Props) {
   const rows = [...local, ...other];
   return (
     <section>
-      <h2>City limits</h2>
+      <h2>Carbon limits</h2>
       <table className="plain targets">
         <thead>
           <tr>
@@ -54,9 +54,13 @@ export function TargetsTable({ results, jurisdiction }: Props) {
                 </td>
                 <td className={`r nowrap ${r.meets == null ? "muted" : r.meets ? "good" : "bad"}`}>{resultText(r)}</td>
                 <td className="small">
-                  <a href={t.source.url} target="_blank" rel="noopener noreferrer" className="tip tip-below" data-tip={`${t.source.title}. Read ${t.source.checked}.`}>
-                    {t.source.section}
-                  </a>
+                  {t.own ? (
+                    <a className="link" href={t.source.url}>Your limit</a>
+                  ) : (
+                    <a href={t.source.url} target="_blank" rel="noopener noreferrer" className="tip tip-below" data-tip={`${t.source.title}. Read ${t.source.checked}.`}>
+                      {t.source.section}
+                    </a>
+                  )}
                 </td>
               </tr>
             );
@@ -64,8 +68,8 @@ export function TargetsTable({ results, jurisdiction }: Props) {
         </tbody>
       </table>
       <p className="muted small">
-        {local.length === 0 && jurisdiction ? `No city limit on file for ${jurisdiction}; shown for reference. ` : ""}
-        Cities divide by heated floor area: set Floor area above if yours differs.
+        {local.length === 0 && jurisdiction ? `No limit on file for ${jurisdiction}; these are shown for reference. ` : ""}
+        Cities divide by heated floor area: set Floor area above if yours differs. <a className="link" href="/settings#limits">Add your own limit</a> for any city, country or client.
       </p>
     </section>
   );

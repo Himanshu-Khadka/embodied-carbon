@@ -43,3 +43,19 @@ def test_no_price_means_no_cost_not_zero():
 def test_every_price_has_a_source():
     for p in load_costs().values():
         assert float(p["cad"]) > 0 and p["url"].startswith("https://") and p["checked"]
+
+
+def test_no_combustible_swap_where_the_drawings_ask_for_non_combustible():
+    wall = row("fibre_cement_cladding", 50.0, "m2") | {"item": "NON-COMBUSTIBLE LIGHT-WEIGHT CLADDING", "status": "measured"}
+    plain = row("fibre_cement_cladding", 50.0, "m2") | {"item": "FIBRE CEMENT CLADDING", "status": "measured"}
+    vinyl = next(s for s in rank_swaps([wall, plain], 1000.0) if s["id"] == "fibre_cement_cladding->vinyl_siding")
+    assert [i for i, _ in vinyl["rows"]] == [1]  # only the wall that may burn
+    assert not rank_swaps([wall], 1000.0)
+
+
+def test_no_swap_away_from_a_product_we_picked_ourselves():
+    ours = row("steel_roofing", 80.0, "m2") | {"status": "assumed", "note": "PLACEHOLDER on drawings: steel roof (as CMHC 3D model)"}
+    assert not rank_swaps([ours], ours["kgco2e"])  # an open choice, asked in the confirm list instead
+    named = row("steel_roofing", 80.0, "m2") | {"status": "measured", "note": ""}
+    assert [s["id"] for s in rank_swaps([named], named["kgco2e"])] == ["steel_roofing->asphalt_shingles"]
+

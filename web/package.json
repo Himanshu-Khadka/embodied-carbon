@@ -12,8 +12,9 @@
     "db:migrate": "node db/migrate-cli.mjs"
   },
   "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/ibm-plex-sans": "^5.3.0",
     "mysql2": "^3.24.6",
     "next": "16.4.6",
     "nodemailer": "^10.6.0",

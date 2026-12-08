@@ -1,6 +1,8 @@
 // City limits for embodied carbon per m² of floor. Every number has its document,
 // section and the date we read it, shown in the report next to the result.
 
+import type { Limit } from "./prefs";
+
 export type Scope = "A1-A3" | "A1-C4";
 
 export interface Target {
@@ -14,6 +16,7 @@ export interface Target {
   note?: string;
   source: { title: string; section: string; url: string; checked: string };
   regions: string[]; // jurisdictions in Settings this target belongs to
+  own?: boolean; // the builder's own limit, from Settings
 }
 
 const VANCOUVER = {
@@ -71,9 +74,21 @@ export interface TargetResult {
   belowBenchmark: number | null; // % under the benchmark, negative = over it
 }
 
-/** Each target against this design. `wholeLife` is A1-C4 with every stage counted. */
-export function checkTargets(a13: number, wholeLife: number | null, area: number): TargetResult[] {
-  return TARGETS.map((t) => {
+const ownTarget = (l: Limit, i: number): Target => ({
+  id: `own-${i}`,
+  place: l.place,
+  name: l.name || "Your limit",
+  scope: l.scope,
+  limit: l.limit,
+  area: "the floor area set on the report",
+  source: { title: "Your own limit, entered in Settings", section: "Your limit", url: "/settings#limits", checked: "" },
+  regions: [l.place],
+  own: true,
+});
+
+/** Each target against this design, the builder's own limits first. `wholeLife` is A1-C4 with every stage counted. */
+export function checkTargets(a13: number, wholeLife: number | null, area: number, own: Limit[] = []): TargetResult[] {
+  return [...own.map(ownTarget), ...TARGETS].map((t) => {
     const kg = t.scope === "A1-A3" ? a13 : wholeLife;
     if (kg == null || !(area > 0)) return { target: t, value: null, margin: null, meets: null, belowBenchmark: null };
     const value = kg / area;
@@ -90,7 +105,7 @@ export function checkTargets(a13: number, wholeLife: number | null, area: number
 
 /** Targets for the chosen jurisdiction first; the rest after for reference. */
 export function byRelevance(results: TargetResult[], jurisdiction: string): { local: TargetResult[]; other: TargetResult[] } {
-  const local = results.filter((r) => r.target.regions.includes(jurisdiction));
+  const local = results.filter((r) => r.target.own || r.target.regions.includes(jurisdiction));
   return { local, other: results.filter((r) => !local.includes(r)) };
 }
 

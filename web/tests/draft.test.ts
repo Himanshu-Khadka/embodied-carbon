@@ -22,6 +22,7 @@ const draft = (): Draft => ({
   walls: { "Main-0": 9.5 },
   picks: {},
   piles: { P1: { length_m: 8 } },
+  confirmed: ["window_frame"],
 });
 
 describe("edits kept on this device", () => {
@@ -29,6 +30,14 @@ describe("edits kept on this device", () => {
     const s = store();
     writeDraft(s, saved(), draft());
     expect(readDraft(s, saved())).toEqual(draft());
+  });
+
+  it("still reads edits kept before confirmations existed", () => {
+    const s = store();
+    const old: Partial<Draft> = draft();
+    delete old.confirmed;
+    s.setItem("cl-draft:7:v" + saved().version, JSON.stringify(old));
+    expect(readDraft(s, saved())).toEqual({ ...old, confirmed: [] });
   });
 
   it("keeps each project's edits apart", () => {

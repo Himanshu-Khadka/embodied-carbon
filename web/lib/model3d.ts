@@ -27,6 +27,14 @@ interface Base {
   plan: number;
   element: string; // building element id, as the donut groups the carbon
   floor: string; // storey the carbon rows are on: "Foundation", "Main", "Roof"...
+  rows?: number[]; // its own BoQ rows, when they are not simply its element's rows on its floor
+}
+
+/** One step of a stair: the tread between two tread lines (a, b: their middles), its top at y. */
+export interface Step {
+  a: Pt;
+  b: Pt;
+  y: number;
 }
 
 /** A window or door cut out of a wall: along the wall from its start (u, m) and up from its base (v, m). */
@@ -41,9 +49,11 @@ export type OpeningType = "window" | "door" | "garage";
 
 export type Part =
   | (Base & { kind: "wall"; storey: string; group: string; exterior: boolean; a: Pt; b: Pt; y0: number; h: number; t: number; inward: Pt; holes: Hole[] })
-  | (Base & { kind: "opening"; storey: string; type: OpeningType; wall: string; a: Pt; b: Pt; y0: number; h: number; t: number; inward: Pt; read: boolean })
+  | (Base & { kind: "opening"; storey: string; type: OpeningType; wall: string; a: Pt; b: Pt; y0: number; h: number; t: number; inward: Pt; read: boolean; interior?: boolean })
   | (Base & { kind: "gable"; storey: string; tris: number[]; area: number })
-  | (Base & { kind: "slab"; storey: string; poly: Pt[]; y0: number; t: number })
+  | (Base & { kind: "slab"; storey: string; poly: Pt[]; hole?: Pt[]; y0: number; t: number; read?: boolean }) // read: its depth is the one on the drawings
+  | (Base & { kind: "stair"; storey: string; steps: Step[]; w: number; y0: number; rise: number; risers: number; written: boolean })
+  | (Base & { kind: "piles"; storey: string; at: Pt[]; r: number; len: number; y0: number; assumed: boolean })
   | (Base & { kind: "roof"; poly: Pt[]; y0: number; rise: number; form: RoofForm; tris: number[]; peak: number });
 
 export type RoofForm = "gable" | "hip" | "shed" | "flat";
@@ -82,6 +92,9 @@ const GRID = 0.2; // roof surface mesh, m
 const ROOF_T = 0.2; // roof build-up seen at the fascia, m
 const PARAPET_H = 0.3; // flat roofs: low parapet round the edge
 const DOOR_H = 2.03; // interior doorway (6'8" door)
+const TYPICAL_RISER = 0.19; // riser height when no STAIRS note gives the count, m
+const TURN = 2.0; // stair runs whose ends are this close turn into each other (winders, a landing), m
+const WHOLE = 0.75; // a run with this share of the flight's risers is the whole flight
 
 const ORDER = ["Foundation", "Basement", "Main", "Second", "Third", "Fourth", "Fifth"];
 
@@ -261,6 +274,7 @@ export function buildModel(r: Report): Model {
   let right = 0; // right edge of plans placed on this storey
   let top: { plan: number; poly: Pt[]; y: number } | null = null;
   const fits: string[] = [];
+  const storeys: { storey: string; plan: number; y: number; h: number; runs: PlanRun[] }[] = []; // for the stairs between them
   for (const { plan: k, storey } of levels) {
     const plan = r.plans[k];
     const m = metresPerPx(plan);
@@ -299,9 +313,25 @@ export function buildModel(r: Report): Model {
     const at = ([x, z]: Pt): Pt => [x * m + offset[0], z * m + offset[1]];
     const h = plan.height_m >= MIN_STOREY ? plan.height_m : 0;
     const ground = storey === levels[0].storey;
+    const floorRuns = (plan.stairs ?? []).map((st): PlanRun => {
+      const [a, b] = [at([st.line[0], st.line[1]]), at([st.line[2], st.line[3]])];
+      return { run: { a, b, w: st.width_m, n: st.treads, going: st.going_m, known: st.direction !== null, lower: false, upper: false }, direction: st.direction, risers: st.risers };
+    });
+    const level = storeys.find((x) => x.storey === storey);
+    if (level) level.runs.push(...floorRuns);
+    else storeys.push({ storey, plan: k, y, h, runs: floorRuns });
 
     if (plan.image && plan.width && plan.height)
       sheets.push({ plan: k, slab: `slab-${k}`, image: plan.image, x0: offset[0], z0: offset[1], w: plan.width * m, h: plan.height * m });
+    // the ground slab and grade beam at the sizes the takeoff read; without them, one plain slab
+    const found = ground ? foundationOf(r) : null;
+    const slabT = found?.slab.depth ?? SLAB_T;
+    const base = { plan: k, storey, element: "foundations", floor: "Foundation" };
+    const piles = r.piles ?? [];
+    const count = piles.reduce((n, t) => n + t.count, 0);
+    // the beam and the piles carry their own rows; the slab keeps the rest of the foundation
+    const apart = [...(found?.beam.rows ?? []), ...r.boq.flatMap((row, i) => (count > 0 && row.category === "Screw piles" ? [i] : []))];
+    const rest = r.boq.flatMap((row, i) => (elementOf(row.category).id === "foundations" && floorOf(r, i) === "Foundation" && !apart.includes(i) ? [i] : []));
     parts.push({
       kind: "slab",
       id: `slab-${k}`,
@@ -310,9 +340,31 @@ export function buildModel(r: Report): Model {
       element: ground ? "foundations" : "floors",
       floor: ground ? "Foundation" : storey,
       poly,
-      y0: y - SLAB_T,
-      t: SLAB_T,
+      y0: y - slabT,
+      t: slabT,
+      ...(ground && apart.length ? { rows: rest } : {}),
+      ...(found ? { read: true } : {}),
     });
+    if (found && found.beam.depth > slabT) {
+      // the beam runs under the outside walls: its plan area over the perimeter is its width
+      const width = Math.min(Math.max(found.beam.area / plan.perimeter_m, 0.2), 0.8);
+      parts.push({ ...base, kind: "slab", id: `beam-${k}`, poly, hole: grow(poly, -width), y0: y - found.beam.depth, t: found.beam.depth - slabT, rows: found.beam.rows, read: true });
+    }
+    if (count > 0 && k === levels[0].plan) {
+      // the count is read; the drawings' pile places are not, so they stand evenly along the outside walls
+      parts.push({
+        ...base,
+        kind: "piles",
+        id: "piles",
+        at: alongOutline(grow(poly, -0.15), count),
+        r: piles[0].od_mm / 2000,
+        len: piles[0].length_m,
+        y0: y - (found?.beam.depth ?? slabT),
+        assumed: piles.some((t) => t.from.length_m === "assumed"),
+        rows: r.boq.flatMap((row, i) => (row.category === "Screw piles" ? [i] : [])),
+      });
+      notes.push(`${count} screw piles stand evenly along the outside walls: their number is read from the drawings, their places are not.`);
+    }
 
     if (h > 0) {
       const cw = signedArea(poly) > 0;
@@ -415,6 +467,42 @@ export function buildModel(r: Report): Model {
           read: !!o.height_read,
         });
       });
+      // hinged interior doors where the plan draws a leaf and its swing: a framed door, cut into the wall it sits in
+      const doorTop = Math.min(DOOR_H, h - 0.25);
+      const inner = parts.filter((p): p is Extract<Part, { kind: "wall" }> => p.kind === "wall" && p.plan === k && !p.exterior);
+      (plan.doors ?? []).forEach((d, n) => {
+        const a = at([d.line[0], d.line[1]]);
+        const b2 = at([d.line[2], d.line[3]]);
+        const wide = Math.hypot(b2[0] - a[0], b2[1] - a[1]);
+        if (wide < 0.5 || wide > 1.2 || doorTop < 1) return;
+        const host = inner
+          .map((w) => ({ w, u: along(w, a), v: along(w, b2) }))
+          .find(({ w, u, v }) => Math.max(u.off, v.off) < w.t / 2 + 0.1 && Math.min(u.t, v.t) > -0.15 && Math.max(u.t, v.t) < wallLen(w) + 0.15);
+        if (host) {
+          const [u0, u1] = [Math.max(Math.min(host.u.t, host.v.t), 0), Math.min(Math.max(host.u.t, host.v.t), wallLen(host.w))];
+          // the doorway the wall's own break gave (tidywalls) makes way for the door as drawn
+          host.w.holes = [...host.w.holes.filter((x) => x.u1 < u0 || x.u0 > u1), { u0, u1, v0: 0, v1: doorTop }];
+        }
+        parts.push({
+          kind: "opening",
+          id: `${k}-door${n}`,
+          plan: k,
+          storey,
+          element: "interiors",
+          floor: storey,
+          rows: [], // drawn only: the takeoff has no row for interior doors
+          type: "door",
+          wall: host?.w.id ?? "",
+          a,
+          b: b2,
+          y0: y,
+          h: doorTop,
+          t: host?.w.t ?? INT_T,
+          inward: [0, 0],
+          read: false,
+          interior: true,
+        });
+      });
       if (!(plan.walls ?? []).length) notes.push(`${storey} floor: this result has no wall-by-wall data. Read the set again to see its walls.`);
       top = { plan: k, poly, y: y + h };
     } else if (top) {
@@ -422,6 +510,49 @@ export function buildModel(r: Report): Model {
     }
   }
   if (fits.length) notes.push(`The ${fits.join(", ")} floor plan sits elsewhere on its sheet, so it is set where it best covers the floor below.`);
+
+  // stairs: each storey's runs that go up, with the runs the storey above shows coming up to it
+  const spent = new Set<PlanRun>(); // runs already built as the top of the flight below
+  let lost = 0;
+  storeys.forEach((lo, i) => {
+    const hi = storeys[i + 1];
+    if (!hi || lo.h <= 0) return;
+    const lower = lo.runs.filter((x) => x.direction !== "down" && !spent.has(x));
+    const upper = hi.runs.filter((x) => x.direction !== "up");
+    if (!lower.length && !upper.length) return;
+    const written = [...lower, ...upper].find((x) => x.risers)?.risers ?? null;
+    const built = flights(
+      lower.map((x) => ({ ...x.run, lower: true })),
+      upper.map((x) => ({ ...x.run, upper: true })),
+      lo.h,
+      written,
+    );
+    built.used.forEach((n) => spent.add(upper[n]));
+    lost += built.lost;
+    built.flights.forEach((f, n) =>
+      parts.push({
+        kind: "stair",
+        id: `stair-${lo.plan}-${n}`,
+        plan: lo.plan,
+        storey: lo.storey,
+        element: "stairs", // no such element in the charts: stairs carry no carbon
+        floor: lo.storey,
+        rows: [], // drawn only: the drawings give no stair build-up to measure
+        steps: f.steps.map((st) => ({ ...st, y: lo.y + st.y })),
+        w: f.w,
+        y0: lo.y,
+        rise: f.rise,
+        risers: f.risers,
+        written: written !== null,
+      }),
+    );
+  });
+  const stairs = parts.filter((p) => p.kind === "stair").length;
+  if (stairs)
+    notes.push(
+      `${stairs} stair flight${stairs > 1 ? "s" : ""} drawn from the tread lines on the plans. Winders and landings between runs are not drawn, and stairs carry no carbon here: the drawings give no stair build-up to measure.`,
+    );
+  if (lost) notes.push(`${lost} stair run${lost > 1 ? "s" : ""} could not be placed (no UP or DN label and no matching run on the next floor), so ${lost > 1 ? "they are" : "it is"} not drawn.`);
 
   if (top) {
     const rise = r.roof?.rise_per_12 ?? 0;
@@ -451,7 +582,9 @@ export function buildModel(r: Report): Model {
     else if (!said) notes.push(`No roof shape written on the drawings, so the roof is drawn hipped at ${fmtRise(rise)}:12 over the top floor.`);
   }
 
-  const openings = parts.filter((p) => p.kind === "opening");
+  const openings = parts.filter((p) => p.kind === "opening" && !p.interior);
+  const doors = parts.filter((p) => p.kind === "opening" && p.interior).length;
+  if (doors) notes.push(`${doors} interior door${doors > 1 ? "s" : ""} drawn where the plans show a door leaf and its swing; they carry no carbon here (the takeoff has no row for them).`);
   const plansWithWalls = r.plans.filter((p) => (p.walls ?? []).some((w) => w.kind === "exterior"));
   if (plansWithWalls.length && !plansWithWalls.some((p) => p.openings)) {
     notes.push("This result has no window positions. Read the set again to see windows and doors in the walls.");
@@ -463,7 +596,7 @@ export function buildModel(r: Report): Model {
   }
 
   if (!parts.length) return { parts, sheets, size: [0, 0, 0], notes }; // no floor had an outline
-  const flat = parts.filter((p) => p.kind !== "gable") as Exclude<Part, { kind: "gable" }>[];
+  const flat = parts.filter((p): p is Exclude<Part, { kind: "gable" | "stair" | "piles" }> => p.kind !== "gable" && p.kind !== "stair" && p.kind !== "piles");
   const xs = flat.flatMap((p) => ("poly" in p ? p.poly.map((q) => q[0]) : [p.a[0], p.b[0]]));
   const zs = flat.flatMap((p) => ("poly" in p ? p.poly.map((q) => q[1]) : [p.a[1], p.b[1]]));
   const ys = flat.map((p) => (p.kind === "roof" ? p.y0 + p.peak : p.kind === "slab" ? p.y0 + p.t : p.y0 + p.h));
@@ -476,6 +609,200 @@ export function buildModel(r: Report): Model {
 }
 
 const fmtRise = (x: number) => (Math.round(x * 10) / 10).toString();
+
+/**
+ * Grade beam and ground slab as the takeoff read them: plan area and depth from
+ * the note on each Concrete row ("18.3 m2 x 1200 mm"), with the rows that go
+ * with it. Null when the foundation was not read off the drawings (assumed).
+ */
+export function foundationOf(r: Report): Record<"beam" | "slab", { area: number; depth: number; rows: number[] }> | null {
+  const read = (item: string, also: string[]) => {
+    const i = r.boq.findIndex((row) => row.category === "Concrete" && row.item === item && row.status !== "assumed");
+    const m = i < 0 ? null : /^([\d.]+) m2 x (\d+) mm$/.exec(r.boq[i].note ?? "");
+    if (!m) return null;
+    return { area: Number(m[1]), depth: Number(m[2]) / 1000, rows: [i, ...r.boq.flatMap((row, n) => (also.includes(row.category) ? [n] : []))] };
+  };
+  const beam = read("Grade beam", ["Rebar", "Foundation insulation"]);
+  const slab = read("Slab on grade", []);
+  return beam && slab ? { beam, slab } : null;
+}
+
+/** `n` points spread evenly along a closed outline. */
+function alongOutline(poly: Pt[], n: number): Pt[] {
+  const sides = poly.map((a, i): [Pt, Pt, number] => {
+    const b = poly[(i + 1) % poly.length];
+    return [a, b, Math.hypot(b[0] - a[0], b[1] - a[1])];
+  });
+  const step = sides.reduce((s, x) => s + x[2], 0) / n;
+  const out: Pt[] = [];
+  let [walked, next] = [0, step / 2];
+  for (const [a, b, L] of sides) {
+    for (; L > 0 && next <= walked + L && out.length < n; next += step) {
+      const f = (next - walked) / L;
+      out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+    }
+    walked += L;
+  }
+  return out;
+}
+
+/**
+ * A stair run in model metres: the middles of its first (a) and last (b) tread
+ * lines. `known`: a runs up to b (an UP or DN label said so). `lower`: seen on
+ * the plan the flight starts from; `upper`: on the plan it arrives at.
+ */
+export interface Run {
+  a: Pt;
+  b: Pt;
+  w: number;
+  n: number; // tread lines
+  going: number;
+  known: boolean;
+  lower: boolean;
+  upper: boolean;
+}
+interface PlanRun {
+  run: Run;
+  direction: "up" | "down" | null;
+  risers: number | null;
+}
+export interface Flight {
+  steps: Step[]; // y from the lower floor
+  w: number;
+  rise: number;
+  risers: number;
+}
+
+const gap = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+/**
+ * One straight run seen on both plans: the plan below shows its foot up to
+ * the cut line, the plan above the rest or all of it. Null when the two are
+ * not in one line.
+ */
+function joined(u: Run, h: Run): Run | null {
+  const ax = Math.abs(u.b[0] - u.a[0]) >= Math.abs(u.b[1] - u.a[1]) ? 0 : 1; // the way the run goes
+  if ((Math.abs(h.b[0] - h.a[0]) >= Math.abs(h.b[1] - h.a[1]) ? 0 : 1) !== ax) return null;
+  if (Math.abs(u.a[1 - ax] - h.a[1 - ax]) > Math.min(u.w, h.w) / 2) return null;
+  const [u0, u1] = [Math.min(u.a[ax], u.b[ax]), Math.max(u.a[ax], u.b[ax])];
+  const [h0, h1] = [Math.min(h.a[ax], h.b[ax]), Math.max(h.a[ax], h.b[ax])];
+  if (Math.max(u0, h0) - Math.min(u1, h1) > 4 * u.going) return null; // far apart: two stairs in one line
+  const [lo, hi] = [Math.min(u0, h0), Math.max(u1, h1)];
+  // which end is the foot: a label on either plan, else the end the lower plan's part lies at
+  const mid = (u0 + u1) / 2 - (lo + hi) / 2;
+  const up = u.known ? u.b[ax] > u.a[ax] : h.known ? h.b[ax] > h.a[ax] : Math.abs(mid) > 0.1 * (hi - lo) ? mid < 0 : null;
+  const at = (v: number): Pt => (ax === 0 ? [v, h.a[1]] : [h.a[0], v]);
+  const n = Math.round((hi - lo) / u.going) + 1;
+  return { a: at(up === false ? hi : lo), b: at(up === false ? lo : hi), w: Math.max(u.w, h.w), n, going: (hi - lo) / (n - 1), known: up !== null, lower: true, upper: true };
+}
+
+/**
+ * The flights between two floors, from the runs the two plans show.
+ * `lower`: runs on the plan below (going up from it); `upper`: runs on the plan
+ * above (coming up to it); `H`: storey height; `written`: risers in the
+ * STAIRS note, if any. A flight is one run, or a chain of runs that turn into
+ * each other; each tread line is one riser, and risers the plans show no line
+ * for (winders, a landing) are counted at the turns.
+ * Also returns which `upper` runs were built, and how many runs could not be placed.
+ */
+export function flights(lower: Run[], upper: Run[], H: number, written: number | null): { flights: Flight[]; used: Set<number>; lost: number } {
+  const N = written ?? Math.max(2, Math.round(H / TYPICAL_RISER));
+  const source = new Map<Run, number[]>(); // a run -> the upper runs in it
+  const runs: Run[] = [];
+  const taken = new Set<number>();
+  for (const u of lower) {
+    let cur = u;
+    const from: number[] = [];
+    upper.forEach((h, n) => {
+      const j = taken.has(n) ? null : joined(cur, h);
+      if (!j) return;
+      cur = j;
+      taken.add(n);
+      from.push(n);
+    });
+    runs.push(cur);
+    source.set(cur, from);
+  }
+  upper.forEach((h, n) => {
+    if (taken.has(n)) return;
+    runs.push(h);
+    source.set(h, [n]);
+  });
+  const turned = (x: Run): Run => {
+    const t = { ...x, a: x.b, b: x.a };
+    source.set(t, source.get(x) ?? []);
+    return t;
+  };
+
+  const out: Flight[] = [];
+  const used = new Set<number>();
+  let lost = 0;
+  const build = (chain: Run[]) => {
+    const lines = chain.reduce((s, x) => s + x.n, 0);
+    const [foot, head] = [chain[0].lower, chain[chain.length - 1].upper];
+    // foot to head in one run: its own lines are the risers; in several: the risers with no tread line sit at the turns
+    const total = foot && head && chain.length === 1 ? lines : Math.max(N, lines);
+    const spare = foot && head && chain.length > 1 ? (total - lines) / (chain.length - 1) : 0;
+    const rise = H / total;
+    const steps: Step[] = [];
+    let before = foot ? 0 : total - lines; // risers below this run
+    chain.forEach((x, c) => {
+      for (let j = 0; j < x.n - 1; j++) {
+        const p = (f: number): Pt => [x.a[0] + (x.b[0] - x.a[0]) * f, x.a[1] + (x.b[1] - x.a[1]) * f];
+        steps.push({ a: p(j / (x.n - 1)), b: p((j + 1) / (x.n - 1)), y: (before + j + 1) * rise });
+      }
+      before += x.n + Math.round((c + 1) * spare) - Math.round(c * spare);
+      for (const n of source.get(x) ?? []) used.add(n);
+    });
+    out.push({ steps, w: Math.max(...chain.map((x) => x.w)), rise, risers: total });
+  };
+
+  const free = new Set(runs.filter((x) => x.n < WHOLE * N));
+  for (const x of runs) {
+    if (free.has(x)) continue;
+    if (x.known) build([x]); // the whole flight in one run
+    else lost++;
+  }
+  /** The free run with an end nearest `p`, turned so that end is its foot ("a") or its head ("b"). */
+  const nearest = (p: Pt, end: "a" | "b"): Run | null => {
+    let best: { x: Run; d: number } | null = null;
+    for (const x of free) {
+      const d = Math.min(gap(p, x.a), gap(p, x.b));
+      if (d <= TURN && (!best || d < best.d)) best = { x, d };
+    }
+    if (!best) return null;
+    free.delete(best.x);
+    return gap(p, best.x.a) <= gap(p, best.x.b) === (end === "a") ? best.x : turned(best.x);
+  };
+  // from the foot: a run the plan below shows, then each run its head turns into
+  for (const start of runs.filter((x) => x.lower)) {
+    if (!free.has(start)) continue;
+    free.delete(start);
+    let cur = start;
+    if (!cur.known) {
+      // no label: its head is the end another run starts at
+      const [atA, atB] = [...free].reduce(([p, q], x) => [Math.min(p, gap(start.a, x.a), gap(start.a, x.b)), Math.min(q, gap(start.b, x.a), gap(start.b, x.b))], [Infinity, Infinity]);
+      if (Math.min(atA, atB) > TURN) {
+        lost++;
+        continue;
+      }
+      if (atA < atB) cur = turned(start);
+    }
+    const chain = [cur];
+    for (let next = nearest(cur.b, "a"); next; next = nearest(next.b, "a")) chain.push(next);
+    build(chain);
+  }
+  // what the plan above alone shows: from a labelled run, down and up through the turns
+  for (const start of runs.filter((x) => x.known)) {
+    if (!free.has(start)) continue;
+    free.delete(start);
+    const chain = [start];
+    for (let next = nearest(start.b, "a"); next; next = nearest(next.b, "a")) chain.push(next);
+    for (let prev = nearest(start.a, "b"); prev; prev = nearest(prev.a, "b")) chain.unshift(prev);
+    build(chain);
+  }
+  return { flights: out, used, lost: lost + free.size };
+}
 
 /** The plan's walls as drawn, in model metres, typed after the nearest measured interior wall. */
 function drawnWalls(plan: Plan, k: number, at: (p: Pt) => Pt): { loose: LooseWall; wall: PlanWall }[] {
@@ -684,6 +1011,7 @@ export function elementKg(r: Report, kg: number[], element: string, floor?: stri
 
 /** BoQ rows of a model part's element on its floor (walls: their own wall group instead). */
 export function partRows(r: Report, part: Part): number[] {
+  if (part.rows) return part.rows;
   return r.boq
     .map((_, i) => i)
     .filter((i) => elementOf(r.boq[i].category).id === part.element && floorOf(r, i) === part.floor);

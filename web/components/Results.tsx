@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { boqCsv, lifeCycle, summarize, swapCost, swapsCost, withFloorArea, withPileLength } from "@/lib/carbon";
+import { boqCsv, lifeCycle, shownStatus, summarize, swapCost, swapsCost, withFloorArea, withPileLength } from "@/lib/carbon";
 import { elementColor, elementIn, elementsFor } from "@/lib/elements";
 import { FAMILIES, familyColor, familyOf } from "@/lib/families";
 import { floorOf, floorStops, WHOLE } from "@/lib/floors";
@@ -9,18 +9,22 @@ import { type Focus, matches, sameFocus } from "@/lib/focus";
 import { fmt, money, signed } from "@/lib/format";
 import { arrows, note, tidy } from "@/lib/text";
 import type { ActiveSwaps, Facts, PileSizes, Report } from "@/lib/types";
-import { type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
+import { choices, type Picks, pickRatios, type WallEdits, wallGroups, withWallEdits } from "@/lib/walls";
+import { backing, openItems, shares } from "@/lib/confirm";
 import { swapPerUnit } from "@/lib/units";
 import { CommitInput } from "./CommitInput";
 import { clearDraft, deviceStore, type Draft, readDraft, writeDraft } from "@/lib/draft";
 import { PileTable } from "./PileTable";
 import { PageLinks, SourcePage } from "./SourcePage";
+import type { Find } from "@/lib/source";
 import { type PileEdits, pileCsv, withPileEdits } from "@/lib/piles";
 import { DrawingPanel, type DrawingPick } from "./DrawingPanel";
 import { Donut, type Slice } from "./Donut";
 import { FinalReport } from "./FinalReport";
 import { FloorSlider, type Stop } from "./FloorSlider";
 import { MaterialsTable } from "./MaterialsTable";
+import { OpenItems } from "./OpenItems";
+import { Sign } from "./Sign";
 import { PlanThumb } from "./PlanThumb";
 import { PlanView } from "./PlanView";
 import { StagesTable } from "./StagesTable";
@@ -29,7 +33,7 @@ import { checkTargets } from "@/lib/targets";
 import { dwellings } from "@/lib/dwellings";
 import { workbook } from "@/lib/workbook";
 
-import { JURISDICTIONS } from "@/lib/prefs";
+import { JURISDICTIONS, type Limit } from "@/lib/prefs";
 
 function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   const out = new Map<string, number>();
@@ -37,17 +41,18 @@ function sumBy(keys: (i: number) => string, idx: number[], kg: number[]) {
   return out;
 }
 
-export function Results({ report: R, jurisdiction = "", onStartOver }: { report: Report; jurisdiction?: string; onStartOver?: () => void }) {
+export function Results({ report: R, jurisdiction = "", limits, onStartOver }: { report: Report; jurisdiction?: string; limits?: Limit[]; onStartOver?: () => void }) {
   const isList = R.kind === "list"; // a material list: no drawings, no floors, no piles
   // the report as read, and the edits kept from last time on this device (saved projects only, lib/draft.ts)
   const [asRead] = useState<Draft>(() => ({
     qty: R.boq.map((r) => r.qty),
     active: {},
     facts: { jurisdiction, area: "", pile: R.pile_length_m || 6, units: "" },
-    stages: ["A1-A3", "A4", "A5", "B4", "C1-C4"],
+    stages: ["A1-A3", "A4", "A5"], // up to handover; B4 and C1-C4 are there to tick
     walls: {},
     picks: {},
     piles: {},
+    confirmed: [],
   }));
   const [kept] = useState(() => readDraft(deviceStore(), R));
   const [qty, setQty] = useState(() => kept?.qty ?? asRead.qty);
@@ -61,24 +66,28 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
   const [floorIx, setFloorIx] = useState(0); // 0 = whole house
   const tableRef = useRef<HTMLElement>(null);
   // drawing panel: the plan shown, the wall picked, wall lengths and products the user changed
-  // open beside the report on a wide screen; under 1400 px it is a drawer the reader opens (see globals.css)
-  const [panel, setPanel] = useState(() => R.plans.length > 0 && (typeof window === "undefined" || window.matchMedia("(min-width: 1400px)").matches));
+  // open beside the report on a wide screen; under 1640 px it is a drawer the reader opens (see globals.css)
+  const [panel, setPanel] = useState(() => R.plans.length > 0 && (typeof window === "undefined" || window.matchMedia("(min-width: 1640px)").matches));
   const [planIx, setPlanIx] = useState(0);
   const [drawPick, setDrawPick] = useState<DrawingPick | null>(null);
-  const [sourcePage, setSourcePage] = useState<number | null>(null); // page of the set shown in place of the plan
-  const showPage = (page: number) => {
+  // page of the set shown in place of the plan, and the row's words to mark on it
+  const [sourcePage, setSourcePage] = useState<number | null>(null);
+  const [sourceFind, setSourceFind] = useState<Find | undefined>();
+  const showPage = (page: number, find?: Find) => {
     setSourcePage(page);
+    setSourceFind(find);
     setPanel(true);
   };
   const [wallEdits, setWallEdits] = useState<WallEdits>(kept?.walls ?? {});
   const [picks, setPicks] = useState<Picks>(kept?.picks ?? {});
   const [pileEdits, setPileEdits] = useState<PileEdits>(kept?.piles ?? {});
+  const [confirmed, setConfirmed] = useState<string[]>(kept?.confirmed ?? []); // open values the builder confirmed (lib/confirm.ts)
   // keep every edit as it is made; a report with no edits keeps nothing
   useEffect(() => {
-    const now: Draft = { qty, active, facts, stages: [...stagesOn], walls: wallEdits, picks, piles: pileEdits };
+    const now: Draft = { qty, active, facts, stages: [...stagesOn], walls: wallEdits, picks, piles: pileEdits, confirmed };
     if (JSON.stringify(now) === JSON.stringify(asRead)) clearDraft(deviceStore(), R);
     else writeDraft(deviceStore(), R, now);
-  }, [R, asRead, qty, active, facts, stagesOn, wallEdits, picks, pileEdits]);
+  }, [R, asRead, qty, active, facts, stagesOn, wallEdits, picks, pileEdits, confirmed]);
   const ratios = useMemo(() => pickRatios(R, picks), [R, picks]);
   const sheetRef = useRef<HTMLElement>(null);
   const [sheetBox, setSheetBox] = useState<{ left: number; width: number } | null>(null);
@@ -113,13 +122,17 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
   const s = useMemo(() => summarize(R, qty, active, false, ratios), [R, qty, active, ratios]);
   const area = +facts.area || R.floor_area_m2;
   const pct = (v: number) => (100 * v) / (s.total || 1);
+  // who stands behind each row: the drawings, the builder's own answers, or an assumption
+  const back = useMemo(() => backing(R, { picks: ratios, piles: pileEdits, confirmed }), [R, ratios, pileEdits, confirmed]);
+  const by = shares(back, s.kg);
+  const open = openItems(R, back, s.kg);
   const stages = lifeCycle(R, qty, s.total, area); // A1-A3 plus A4-C4, null on old results
   const onStages = stages ? stages.filter((x) => stagesOn.has(x.id)) : [];
   const wholeLife = stages ? onStages.reduce((a, x) => a + x.kg, 0) : null;
   const allStages = stages != null && onStages.length === stages.length;
   const fullLife = stages ? stages.reduce((a, x) => a + x.kg, 0) : null; // every stage, for the cradle-to-grave limit
-  const targets = checkTargets(s.total, fullLife, area);
-  const homes = dwellings(facts.units, R.name);
+  const targets = checkTargets(s.total, fullLife, area, limits);
+  const homes = dwellings(facts.units, R.name, R.dwellings);
   const toggleStage = (id: string) => {
     const next = new Set(stagesOn);
     if (next.has(id)) next.delete(id);
@@ -127,6 +140,10 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
     setStagesOn(next);
   };
   const cost = swapsCost(R, qty, active); // price change of the ticked swaps
+  // suggested: swaps that cut this design by 1% or more (and any already ticked); the rest sit behind a link
+  const [everySwap, setEverySwap] = useState(false);
+  const worthSwaps = R.swaps.filter((sw) => sw.saved_pct >= 0.01 || active[sw.group] === sw.id);
+  const shownSwaps = everySwap ? R.swaps : worthSwaps;
   const anySwap = R.swaps.some((sw) => active[sw.group] === sw.id);
   const name = R.name
     .replace(/_Drawings.*$/, "")
@@ -216,14 +233,14 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
   };
   const downloadCsv = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios, stagesOn) + pileCsv(R, pileEdits)], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([boqCsv(R, qty, active, facts, ratios, stagesOn, back) + pileCsv(R, pileEdits)], { type: "text/csv" }));
     a.download = `${R.name}_materials.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
 
   const downloadXlsx = () => {
-    const bytes = workbook({ report: R, qty, active, facts, picks: ratios, stagesOn });
+    const bytes = workbook({ report: R, qty, active, facts, picks: ratios, stagesOn, backing: back, limits });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     a.download = `${R.name}_embodied_carbon.xlsx`;
@@ -296,8 +313,8 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
           <span className="muted">kgCO₂e/m²</span>
         </span>
         <span>
-          <span className="muted">{isList ? "Not assumed " : "From drawings "}</span>
-          <b className="num">{fmt(100 - pct(s.byStatus.assumed))}%</b>
+          <span className="muted">Not assumed </span>
+          <b className={flash} key={`a${Math.round(pct(by.assumed))}`}>{fmt(100 - pct(by.assumed))}%</b>
         </span>
         {anySwap && (
           <span className={s.saved >= 0 ? "good" : "bad"}>
@@ -326,7 +343,6 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
           Final report
         </button>
       </div>
-      <p className="eyebrow">Embodied carbon report</p>
       <h1>{name}</h1>
 
       <div ref={headRef}>
@@ -354,7 +370,7 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
           <dd className="kpi-sub">over {area ? fmt(area) : "–"} m² of floor</dd>
           {homes.n > 1 && (
             <dd className="kpi-sub">
-              <span tabIndex={0} className="tip" data-tip={homes.from === "name" ? "A1–A3 divided by the dwellings in the set's file name. Change it under Dwellings." : "A1–A3 divided by the dwellings you entered."}>
+              <span tabIndex={0} className="tip" data-tip={homes.from === "entered" ? "A1–A3 divided by the dwellings you entered." : `A1–A3 divided by the dwellings ${homes.from === "drawings" ? "the drawings state" : "in the set's file name"}. Change it under Dwellings.`}>
                 {fmt(s.total / homes.n)} kgCO₂e per dwelling
               </span>
             </dd>
@@ -366,33 +382,57 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
             data-tip={
               isList
                 ? "Share of the carbon from rows as entered or counted from your dimensions; the rest used a default (named on the row)."
-                : "Share of the carbon from quantities measured or read on the drawings; the rest is assumed."
+                : "Share of the carbon that comes from the drawings or from your own answers. The rest is not on the drawings and was assumed: confirm it in the list below."
             }
           >
-            {isList ? "As entered" : "Read from drawings"}
+            {isList ? "As entered" : "Not assumed"}
           </dt>
           <dd className="kpi-value">
-            <b className="num">{fmt(100 - pct(s.byStatus.assumed))}</b> <span className="unit">%</span>
+            <b className={flash} key={`n${Math.round(pct(by.assumed))}`}>{fmt(100 - pct(by.assumed))}</b> <span className="unit">%</span>
           </dd>
-          <dd className="kpi-sub">
-            <span className="meter" aria-hidden>
-              <i style={{ width: `${100 - pct(s.byStatus.assumed)}%` }} />
-            </span>
-            {fmt(pct(s.byStatus.assumed))}% assumed
-          </dd>
+          <dd className="kpi-sub">{isList ? `${fmt(pct(by.assumed))}% used a default` : "from the drawings or your answers"}</dd>
         </div>
         {wholeLife != null && (
           <div className="kpi">
             <dt tabIndex={0} className="tip" data-tip="A1–A3 plus the later stages ticked in the life cycle table: transport to site, construction, replacements and end of life, at published default rates. Module D not counted.">
-              {allStages ? "Whole life" : "Ticked stages"}
+              {allStages ? "Whole life" : "Counted stages"}
             </dt>
             <dd className="kpi-value">
               <b className={flash} key={`w${Math.round(wholeLife)}`}>{fmt(wholeLife)}</b> <span className="unit">kgCO₂e</span>
             </dd>
-            <dd className="kpi-sub">{allStages ? "A1–C4, default rates" : `${onStages.length} of ${stages!.length} stages`}</dd>
+            <dd className="kpi-sub">{allStages ? "A1–C4" : onStages.map((x) => x.id.replace("-", "–")).join(", ")}</dd>
           </div>
         )}
       </dl>
+      {!isList && (
+        <div className="vouch">
+          <div className="vouch-bar" role="img" aria-label={`${fmt(pct(by.drawings))}% from the drawings, ${fmt(pct(by.yours))}% your answers, ${fmt(pct(by.assumed))}% still to confirm`}>
+            <i className="seg-drawn" style={{ width: `${pct(by.drawings)}%` }} />
+            <i className="seg-yours" style={{ width: `${pct(by.yours)}%` }} />
+            <i className="seg-open" style={{ width: `${pct(by.assumed)}%` }} />
+          </div>
+          <ul className="vouch-key">
+            <li>
+              <Sign kind="measured" /> From the drawings <b>{fmt(pct(by.drawings))}%</b>
+            </li>
+            <li>
+              <Sign kind="confirmed" /> Your answers <b>{fmt(pct(by.yours))}%</b>
+            </li>
+            <li>
+              <Sign kind="assumed" />
+              {open.some((o) => !o.done) ? (
+                <a className="link no-print-link" href="#open">
+                  Still to confirm
+                </a>
+              ) : (
+                "Still to confirm"
+              )}{" "}
+              <b>{fmt(pct(by.assumed))}%</b>
+              {open.some((o) => !o.done) && <span className="muted">{open.filter((o) => !o.done).length} values</span>}
+            </li>
+          </ul>
+        </div>
+      )}
       <div className={`head${panel ? " no-thumb" : ""}`}>
         <dl className="facts">
           <div>
@@ -401,6 +441,12 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
             </dt>
             <dd>
               <CommitInput value={facts.area} placeholder={area ? fmt(area) : "–"} onCommit={setArea} className="inline" label="Floor area in m²" /> m²
+              {R.area_stated && (
+                <span className="muted small block">
+                  Measured {fmt(R.floor_area_m2, 1)} m²; the drawings state {fmt(R.area_stated.m2, 1)} m²
+                  <PageLinks report={R} page={R.area_stated.page} onPage={showPage} />
+                </span>
+              )}
             </dd>
           </div>
           {isList ? (
@@ -464,7 +510,7 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
           <div>
             <dt
               tabIndex={0} className="tip"
-              data-tip={homes.from === "name" ? "Read from the set's file name. Type a number to change it." : "Homes in the building, for a per-dwelling figure."}
+              data-tip={homes.from === "drawings" ? `Read from page ${homes.page} of the drawings. Type a number to change it.` : homes.from === "name" ? "Read from the set's file name. Type a number to change it." : "Homes in the building, for a per-dwelling figure."}
             >
               Dwellings
             </dt>
@@ -477,25 +523,26 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
                 label="Dwellings in the building"
               />
               {homes.from === "name" && <span className="muted"> from file name</span>}
+              {homes.from === "drawings" && homes.page ? <PageLinks report={R} page={homes.page} onPage={showPage} /> : null}
             </dd>
           </div>
           )}
           <div>
-            <dt tabIndex={0} className="tip" data-tip="Where the building is. Puts its city limits first and shows on the final report.">Jurisdiction</dt>
+            <dt tabIndex={0} className="tip" data-tip="Where the building is: a province, state, country or city. Puts its limits first and shows on the final report.">Jurisdiction</dt>
             <dd>
-              <select className="inline" value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })}>
-                {JURISDICTIONS.map((j) => (
-                  <option key={j} value={j}>
-                    {j || "Not set"}
-                  </option>
+              <input className="inline place" list="places" aria-label="Jurisdiction" placeholder="Not set" maxLength={60} value={facts.jurisdiction} onChange={(e) => setFacts({ ...facts, jurisdiction: e.target.value })} />
+              <datalist id="places">
+                {[...new Set([...JURISDICTIONS.filter(Boolean), ...(limits ?? []).map((l) => l.place)])].map((j) => (
+                  <option key={j} value={j} />
                 ))}
-              </select>
+              </datalist>
             </dd>
           </div>
         </dl>
         {R.plans[0] && !panel && (
           <button className="thumb-open" onClick={() => setPanel(true)} aria-label="Open the drawings" disabled={panel}>
             <PlanThumb plan={R.plans[0]} />
+            <span className="open-label">Open the drawings and 3D model</span>
           </button>
         )}
       </div>
@@ -530,6 +577,25 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
             </span>
           ))}
         </p>
+      )}
+
+      {!isList && (
+        <OpenItems
+          report={R}
+          items={open}
+          total={s.total}
+          choices={choices(R)}
+          picks={picks}
+          confirmed={confirmed}
+          onPick={(keys, name) => setPicks({ ...picks, ...Object.fromEntries(keys.map((k) => [k, name])) })}
+          onConfirm={(key, on) => setConfirmed(on ? [...confirmed, key] : confirmed.filter((k) => k !== key))}
+          onPiles={() => document.getElementById("piles")?.scrollIntoView({ behavior: "smooth" })}
+          onRows={(rows) => {
+            setFloorIx(0);
+            setPin({ row: rows[0] });
+            tableRef.current?.scrollIntoView({ behavior: "smooth" });
+          }}
+        />
       )}
 
       <section>
@@ -609,6 +675,11 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
       {R.swaps.length > 0 && (
         <section>
           <h2>Material swaps</h2>
+          <p className="muted small">
+            Worked out on this design&apos;s own quantities, for products the drawings name and where the drawings allow the swap.
+            {shownSwaps.length === 0 && " None on file would cut this design by 1% or more."}
+          </p>
+          {shownSwaps.length > 0 && (
           <table className="plain swaps">
             <thead>
               <tr>
@@ -624,7 +695,7 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
               </tr>
             </thead>
             <tbody>
-              {R.swaps.map((sw) => (
+              {shownSwaps.map((sw) => (
                 <tr key={sw.id} className={active[sw.group] === sw.id ? "picked" : ""}>
                   <td>
                     <input
@@ -671,6 +742,14 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
               ))}
             </tbody>
           </table>
+          )}
+          {R.swaps.length > worthSwaps.length && (
+            <p className="small no-print">
+              <button className="link" aria-expanded={everySwap} onClick={() => setEverySwap(!everySwap)}>
+                {everySwap ? "Show only swaps that save 1% or more" : `Show ${R.swaps.length - worthSwaps.length} more that save under 1% or add carbon`}
+              </button>
+            </p>
+          )}
         </section>
       )}
 
@@ -705,7 +784,8 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
         onPage={showPage}
         floor={floorName}
         onClearFloor={() => setFloorIx(0)}
-        filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family)].filter(Boolean).join(", ") : ""}
+        filterLabel={pin ? [elementLabel(pin.element), familyLabel(pin.family), pin.row != null && tidy(R.boq[pin.row].item)].filter(Boolean).join(", ") : ""}
+        backing={back}
       />
 
       {R.plans.length > 0 && (
@@ -724,7 +804,10 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
         </section>
       )}
 
+      {/* one line on the page; the working behind the numbers opens from it */}
       <section className="appendix">
+        <details>
+        <summary>Method and sources</summary>
         {!isList && (
         <details>
           <summary>Sheets ({R.sheets.length})</summary>
@@ -779,6 +862,7 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
           </ul>
         </details>
         )}
+        </details>
       </section>
       <div className="finish no-print">
         <span className="muted">Quantities and swaps look right?</span>
@@ -795,9 +879,10 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
     </article>
     {panel && sourcePage != null && R.drawing ? (
       <SourcePage
-        key={sourcePage}
+        key={`${sourcePage}|${sourceFind?.q ?? ""}`}
         report={R}
         page={sourcePage}
+        find={sourceFind}
         onBack={R.plans.length > 0 ? () => setSourcePage(null) : undefined}
         onClose={() => {
           setSourcePage(null);
@@ -853,6 +938,8 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
       }))}
       floors={stops}
       byStatus={s.byStatus}
+      yours={by.yours}
+      assumed={by.assumed}
       swaps={R.swaps.filter((sw) => active[sw.group] === sw.id).map((sw) => ({ label: sw.label, factor: sw.factor, saved: sw.saved_kg, cad: swapCost(R, sw, qty) }))}
       swapCad={cost.cad}
       saved={s.saved}
@@ -860,7 +947,7 @@ export function Results({ report: R, jurisdiction = "", onStartOver }: { report:
       top={[...all]
         .sort((a, b) => s.kg[b] - s.kg[a])
         .slice(0, 8)
-        .map((i) => ({ item: R.boq[i].item, floor: floorOf(R, i) === WHOLE ? "Whole building" : floorOf(R, i), kg: s.kg[i], status: R.boq[i].status }))}
+        .map((i) => ({ item: R.boq[i].item, floor: floorOf(R, i) === WHOLE ? "Whole building" : floorOf(R, i), kg: s.kg[i], status: shownStatus(R.boq[i].status, back[i]) }))}
     />
     </>
   );

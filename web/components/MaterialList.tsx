@@ -111,7 +111,7 @@ export function MaterialList({ onResult, onBack }: { onResult: (res: Response) =
 
   return (
     <div className="start list-page">
-      <p className="eyebrow">
+      <p className="crumbs">
         <button className="link quiet-link" onClick={onBack}>
           Reports
         </button>{" "}

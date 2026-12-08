@@ -18,15 +18,18 @@ from embodied_carbon.envelope import envelope_takeoff
 from embodied_carbon.floors import split_by_floor, storey_name
 from embodied_carbon.fonts import readable
 from embodied_carbon.model_walls import drawn_walls
+from embodied_carbon.openings3d import interior_doors
 from embodied_carbon.piles import SIZES
 from embodied_carbon.ranges import carbon_range
 from embodied_carbon.scans import scan_info, vectorize
+from embodied_carbon.specs import dwellings, stated_area
 from embodied_carbon.stages import life_cycle
+from embodied_carbon.stairs import plan_stairs
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 23  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 25  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -88,7 +91,21 @@ def plan_walls(outline_pt, perimeter_m, wall_type, pieces_pt, mm_per_pt):
     return walls
 
 
-def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=(), drawn=()):
+def plan_extras(page: pymupdf.Page, outline_pt: list, perimeter_m: float) -> tuple[list[dict], list[dict]]:
+    """Stair runs and interior doors on a measured plan, for the 3D model;
+    never stops the report."""
+    pts = [tuple(p) for p in outline_pt]
+    length_pt = sum(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(pts, pts[1:] + pts[:1]))
+    if not length_pt or not perimeter_m:
+        return [], []
+    mm_per_pt = perimeter_m * 1000 / length_pt
+    try:
+        return plan_stairs(page, pts, mm_per_pt), interior_doors(page, pts, mm_per_pt)
+    except Exception:  # a picture aid: a failure here must not lose the takeoff
+        return [], []
+
+
+def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=(), drawn=(), stairs=(), doors=()):
     """PNG of the plan around the building, plus the outline, interior
     wall faces and each measured wall in that image's pixels."""
     page = doc[page_index]
@@ -142,6 +159,13 @@ def plan_view(doc, page_index, outline_pt, faces_pt, walls=(), openings=(), draw
         "openings": [
             {k: v for k, v in o.items() if k != "pt"} | {"line": px(*o["pt"][0]) + px(*o["pt"][1])} for o in openings
         ],
+        # stair runs (stairs.py), "line" from the first tread line to the last:
+        # bottom to top when "direction" says which way the flight goes (3D model)
+        "stairs": [
+            {k: v for k, v in o.items() if k != "pt"} | {"line": px(*o["pt"][0]) + px(*o["pt"][1])} for o in stairs
+        ],
+        # hinged interior doors, shut: "line" from the hinge to the latch (3D model)
+        "doors": [{"line": px(*o["pt"][0]) + px(*o["pt"][1])} for o in doors],
     }
 
 
@@ -201,6 +225,7 @@ def build_report(pdf_path, engine="hybrid"):
             walls,
             s.get("openings_pt", []),
             drawn_walls(doc[s["page_index"]], s["outline_pt"], s["perimeter_m"]),
+            *plan_extras(doc[s["page_index"]], s["outline_pt"], s["perimeter_m"]),
         )
         plans.append(
             view
@@ -277,6 +302,10 @@ def build_report(pdf_path, engine="hybrid"):
         "area_source": "measured to outside face"
         if r["walls"]
         else "read from drawing text",  # default; the app lets the user change it
+        # what the drawings themselves state, to check the measurement against:
+        # {"m2", "page", "words"} and {"n", "page", "words"}; None when not stated
+        "area_stated": stated_area(pdf_path),
+        "dwellings": dwellings(pdf_path, tuple(s["page_index"] + 1 for s in storeys)),
         "sheets": [
             {"sheet_no": x["sheet_no"], "title": x["title"], "page": x["page"]} for x in r["sheets"] if x["sheet_no"]
         ],

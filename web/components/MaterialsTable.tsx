@@ -5,23 +5,19 @@ import { flushSync } from "react-dom";
 import { elementColor, elementIn, elementsFor } from "@/lib/elements";
 import { familyColor, familyOf } from "@/lib/families";
 import { floorOf, sourcesOf } from "@/lib/floors";
+import { shownStatus } from "@/lib/carbon";
+import type { Backing } from "@/lib/confirm";
 import { type Focus, matches } from "@/lib/focus";
 import { fmt } from "@/lib/format";
-import { tidy } from "@/lib/text";
+import { tidy, why } from "@/lib/text";
 import type { Report } from "@/lib/types";
 import { kgPer, shownUnit, toShown } from "@/lib/units";
 import { QtyInput } from "./QtyInput";
 import { PageLinks } from "./SourcePage";
+import { Sign } from "./Sign";
+import { type Find, findFor } from "@/lib/source";
 
 const cite = (x: { sheet: string; page?: number }) => (x.page ? `${x.sheet ? `${x.sheet} ` : ""}p.${x.page}` : x.sheet);
-
-// Why an assumed row is assumed, from the engine's note ("Pile length NOT ON DRAWINGS: 6 m used").
-export function why(r: { note?: string; source?: string }): string {
-  const text = r.note || r.source || "";
-  if (!text || /^NOT ON DRAWINGS, assumed value/.test(text)) return "not on the drawings";
-  // "NOT ON DRAWINGS: typical foundation assumed" reads as "Not on drawings: typical foundation assumed"
-  return text.replace(/\s+/g, " ").replace(/NOT ON DRAWINGS/g, "not on drawings").replace(/^not/, "Not").trim();
-}
 
 type SortKey = "kg" | "item";
 
@@ -34,6 +30,7 @@ interface Props {
   kg: number[];
   total: number;
   swapped: Set<number>;
+  backing?: Backing[]; // who stands behind each row; "yours" on an assumed row shows as confirmed
   pin: Focus | null;
   hover: Focus | null;
   filterLabel: string;
@@ -44,7 +41,7 @@ interface Props {
   onCsv: () => void;
   onXlsx?: () => void;
   locate?: (i: number) => (() => void) | undefined; // show the row's walls on the drawing
-  onPage?: (page: number) => void; // show a page of the drawing set in the drawings panel
+  onPage?: (page: number, find?: Find) => void; // show a page of the drawing set, with the row's words marked
 }
 
 export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsTable(p, ref) {
@@ -100,12 +97,12 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
           color: elementColor(el),
           idx,
           kg: idx.reduce((a, i) => a + p.kg[i], 0),
-          assumed: idx.filter((i) => R.boq[i].status === "assumed").length,
+          assumed: idx.filter((i) => shownStatus(R.boq[i].status, p.backing?.[i]) === "assumed").length,
           edited: idx.filter((i) => p.qty[i] !== R.boq[i].qty).length,
         };
       })
       .sort((a, b) => b.kg - a.kg);
-  }, [R, visible, p.kg, p.qty]);
+  }, [R, visible, p.kg, p.qty, p.backing]);
   // a search or a chart filter opens every group it leaves
   const forced = printing || !!q.trim() || !!p.pin;
   const isUnfolded = (id: string) => forced || unfolded.has(id);
@@ -213,7 +210,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <b>{fmt(g.kg)}</b>
                 </td>
                 <td className="r num">{fmt((100 * g.kg) / (p.total || 1), 1)}%</td>
-                <td className="small">{g.assumed > 0 ? <span className="st assumed">{g.assumed} assumed</span> : <span className="muted">{R.kind === "list" ? "as entered" : "all from drawings"}</span>}</td>
+                <td className="small">{g.assumed > 0 ? <span className="st assumed"><Sign kind="assumed" /> {g.assumed} to confirm</span> : <span className="muted">{R.kind === "list" ? "as entered" : "all from drawings"}</span>}</td>
               </tr>
               {isUnfolded(g.id) && g.idx.map((i) => {
             const r = R.boq[i];
@@ -244,7 +241,9 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                   <td className="r num muted">{fmt((100 * p.kg[i]) / (p.total || 1), 1)}%</td>
                   <td className="small src-cell">
                     <button className="audit" title={r.status === "assumed" ? why(r) : undefined} aria-expanded={isOpen} onClick={() => toggle(i)}>
-                      <span className={`st ${r.status}`}>{r.status}</span>
+                      <span className={`st ${shownStatus(r.status, p.backing?.[i])}`}>
+                        <Sign kind={shownStatus(r.status, p.backing?.[i])} /> {shownStatus(r.status, p.backing?.[i])}
+                      </span>
                       {r.by === "ai" && <span className="by-ai">AI</span>}
                       {r.status === "assumed" ? (
                         <span className="why">{why(r)}</span>
@@ -283,7 +282,7 @@ export const MaterialsTable = forwardRef<HTMLElement, Props>(function MaterialsT
                                 <span key={k} className="src-line">
                                   <b className="code">{x.sheet || "page"}</b> {x.title}
                                   {x.page ? `, PDF page ${x.page}` : ""}
-                                  {x.page ? <PageLinks report={R} page={x.page} onPage={p.onPage} /> : null}
+                                  {x.page ? <PageLinks report={R} page={x.page} onPage={(page) => p.onPage?.(page, findFor(r))} /> : null}
                                 </span>
                               ))
                             : "Not tied to a sheet"}

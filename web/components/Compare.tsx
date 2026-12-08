@@ -50,7 +50,7 @@ export function side(R: Report, label?: string): Side {
     total: s.total,
     area,
     wholeLife,
-    homes: dwellings("", R.name).n,
+    homes: dwellings("", R.name, R.dwellings).n,
     assumed: s.byStatus.assumed,
     byElement,
     byFamily,
@@ -119,8 +119,7 @@ export function Compare({ a: RA, b: RB, meta, onOpen }: Props) {
 
   return (
     <article className="sheet compare">
-      <p className="eyebrow">Comparison</p>
-      <h1>{A.name === B.name ? `${A.name}, two readings` : <>{A.name} <span className="muted">and</span> {B.name}</>}</h1>
+      <h1>{A.name === B.name ? `${A.name}, two readings compared` : <>{A.name} <span className="muted">compared with</span> {B.name}</>}</h1>
       <dl className="facts cmp-names">
         <div>
           <dt>A</dt>

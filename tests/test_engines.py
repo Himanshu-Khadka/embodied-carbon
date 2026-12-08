@@ -193,8 +193,14 @@ def test_ontario_set_is_read(tmp_path, monkeypatch):
     steps = {g["step"] for g in r["gaps"]}
     assert not steps & {"walls", "assemblies", "openings"}
     assert {"Main", "Second", "Third"} <= set(r["floors"])
-    measured = sum(b["kgco2e"] for b in r["boq"] if b["status"] == "measured")
-    assert measured > 0.4 * r["total_kg"] > 15000
+    # Off the drawings = measured or inferred. This set names no insulation
+    # product ("RIGID INSULATION 1"), so those rows are assumed and say so.
+    read = sum(b["kgco2e"] for b in r["boq"] if b["status"] != "assumed")
+    assert read > 0.4 * r["total_kg"] > 15000
+    assert r["area_stated"]["m2"] == pytest.approx(r["floor_area_m2"], rel=0.02)  # 449.8 on A010
+    assert r["dwellings"]["n"] == 6
+    joists = [b for b in r["boq"] if "I-JOIST" in b["item"]]  # joist schedule on S101
+    assert joists and all(b["status"] == "inferred" and '"302 I-JOIST @406"' in b["note"] for b in joists)
 
 
 def test_vision_mode_sends_sheet_pictures(monkeypatch, tmp_path):

@@ -72,9 +72,17 @@ describe("sample drawings", () => {
     expect(calls).toEqual(["GET /api/samples/AB_ADU_01/page/12"]);
   });
 
+  it("finds a row's words on a page of a sample set", async () => {
+    const calls = engine(() => Response.json({ boxes: [[0.1, 0.2, 0.3, 0.25]] }));
+    const res = await source(req("/x?q=CLADDING%20PLACE%20HOLDER&tag=W2&other=1"), at("sample", "AB_ADU_01", "find/3"));
+    expect(res.headers.get("content-type")).toBe("application/json");
+    expect(await res.json()).toEqual({ boxes: [[0.1, 0.2, 0.3, 0.25]] });
+    expect(calls).toEqual(["GET /api/samples/AB_ADU_01/find/3?q=CLADDING+PLACE+HOLDER&tag=W2"]);
+  });
+
   it("asks the engine for nothing but a PDF or a page", async () => {
     const calls = engine();
-    for (const rest of ["page/0", "page/x", "page/1/2", "etc/passwd", "pdf/x"])
+    for (const rest of ["page/0", "page/x", "page/1/2", "etc/passwd", "pdf/x", "find/0", "find/1/2"])
       expect((await source(req("/x"), at("sample", "AB_ADU_01", rest))).status).toBe(404);
     expect((await source(req("/x"), at("sample", "../x", "pdf"))).status).toBe(404);
     expect((await source(req("/x"), at("other", "AB_ADU_01", "pdf"))).status).toBe(404);

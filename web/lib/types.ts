@@ -24,6 +24,8 @@ export interface BoqRow {
   source?: string; // how the quantity was got, e.g. "1.42 pt wall lines on A101"
   pile_type?: string; // screw pile rows: the type in Report.piles
   stages?: RowStages | null; // engine version 21 on; null = no life cycle data
+  // assumed rows: the value the drawings leave open, for the builder to confirm (engine version 24 on)
+  ask?: { key: string; question: string; default: string | number; unit?: string | null };
 }
 
 /** kgCO2e per unit of quantity for the stages after A1-A3 (engine stages.py). */
@@ -130,6 +132,11 @@ export interface Plan {
   zoom?: number; // image px per page pt
   // windows and doors found in the outside walls, in image px (engine version 20 on)
   openings?: { kind: "window" | "door" | "garage"; line: [number, number, number, number]; height_m: number; sill_m: number; height_read?: boolean }[];
+  // stair runs read off the plan, in image px (engine version 24 on): line from the middle of the first tread
+  // line to the last, bottom to top when an UP or DN label gave the direction (null: no label)
+  stairs?: { line: [number, number, number, number]; width_m: number; treads: number; going_m: number; direction: "up" | "down" | null; risers: number | null }[];
+  // hinged interior doors, shut: hinge to latch, in image px (engine version 24 on)
+  doors?: { line: [number, number, number, number] }[];
   storey?: string; // floor name the BoQ rows use ("Main", "Second")
   width: number;
   height: number;
@@ -163,6 +170,9 @@ export interface Report {
   pile_length_page?: number | null;
   piles?: PileType[]; // engine version 19 on
   area_source: string;
+  // what the drawing set itself states, to check the measurement against (engine version 24 on)
+  area_stated?: { m2: number; page: number; words: string } | null;
+  dwellings?: { n: number; page: number; words?: string } | null;
   sheets: { sheet_no: string; title: string; page: number }[];
   categories: Record<string, number>;
   boq: BoqRow[];

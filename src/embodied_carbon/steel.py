@@ -22,7 +22,7 @@ from embodied_carbon.concrete import (
 )
 from embodied_carbon.intake import find_sheet
 from embodied_carbon.piles import apply_sizes, describe, pile_types
-from embodied_carbon.specs import pile_specs
+from embodied_carbon.specs import LEFT_OPEN, pile_specs, words_of
 
 FACTORS_CSV = Path(__file__).resolve().parents[2] / "data/factors/steel.csv"
 STEEL_KG_M3 = 7850
@@ -50,10 +50,14 @@ def text_of(doc, pdf_path, title):
     return " ".join(doc[index].get_text().split())
 
 
-def need(pattern, text, what):
+def need(pattern, text, what, said=None, sheet=""):
+    """Numbers of the first match; said (a list) collects the exact words
+    with the sheet they are on, for the row's note."""
     match = re.search(pattern, text)
     if not match:
         raise ValueError(f"{what} not found on the drawings: {pattern}")
+    if said is not None:
+        said.append(f'{sheet} "{match.group(0)}"')
     return [int(float(g)) if "." not in g else float(g) for g in match.groups()]
 
 
@@ -75,13 +79,15 @@ def beam_cover(page):
     raise ValueError("grade beam cover not found in the cover schedule")
 
 
-def runs_with_laps(length, size, laps):
-    """Bar length including lap splices for a continuous run."""
-    n_laps = max(math.ceil(length / STOCK_LENGTH_M) - 1, 0)
-    return length + n_laps * laps[size]
+def stock_laps(length, size, laps):
+    """Metres of lap splice a continuous run needs when bars come in stock
+    lengths (the stock length is not on the drawings)."""
+    return max(math.ceil(length / STOCK_LENGTH_M) - 1, 0) * laps[size]
 
 
-def rebar_takeoff(doc, pdf_path, notes):
+def rebar_takeoff(doc, pdf_path, notes, said=None):
+    """Bars by element. said (a list) collects the bar marks as written."""
+    said = [] if said is None else said
     index = find_foundation_plan(pdf_path)
     page = doc[index]
     s201 = " ".join(page.get_text().split())
@@ -97,7 +103,7 @@ def rebar_takeoff(doc, pdf_path, notes):
     corners = sum(len(b.simplify(100 / mm_per_pt).exterior.coords) - 1 for b in bays)
 
     width, depth = need(
-        r"(\d+)\s*x\s*(\d+)\s*DP\.? CONC\.? GRADE BEAM", s201, "grade beam"
+        r"(\d+)\s*x\s*(\d+)\s*DP\.? CONC\.? GRADE BEAM", s201, "grade beam", said, "S201"
     )
     width, depth = width / 1000, depth / 1000
     beam_length = beam.area * to_m**2 / width  # centreline length
@@ -114,35 +120,39 @@ def rebar_takeoff(doc, pdf_path, notes):
 
     lines = []
 
-    def add(element, size, count, length, source):
+    def add(element, size, count, length, source, lap_m=0.0):
+        """lap_m: metres per bar that are stock-length lap splices."""
         lines.append(
             {
                 "element": element,
                 "size": size,
                 "count": count,
-                "length_m": length,
+                "length_m": length + lap_m,
                 "source": source,
+                "lap_m": lap_m,
             }
         )
 
-    n, size = need(r"(\d+)-(\d+)M T\.?\s*&\s*B\.? CONT", s201, "beam top/bottom bars")
+    n, size = need(r"(\d+)-(\d+)M T\.?\s*&\s*B\.? CONT", s201, "beam top/bottom bars", said, "S201")
     add(
         "beam top + bottom bars",
         size,
         2 * n,
-        runs_with_laps(beam_length, size, laps),
+        beam_length,
         "S201",
+        stock_laps(beam_length, size, laps),
     )
     add("beam corner bars", size, 2 * n * corners, 2 * laps[size], "S102 corner lap")
 
-    size, spacing = need(r"(\d+)M @ (\d+) O/C MIDDLE E\.?F", s201, "beam side bars")
+    size, spacing = need(r"(\d+)M @ (\d+) O/C MIDDLE E\.?F", s201, "beam side bars", said, "S201")
     rows = math.ceil((depth - 2 * cover) / (spacing / 1000)) - 1
     add(
         "beam side bars (each face)",
         size,
         2 * rows,
-        runs_with_laps(beam_length, size, laps),
+        beam_length,
         "S201",
+        stock_laps(beam_length, size, laps),
     )
     add(
         "side bar corner bars",
@@ -152,7 +162,7 @@ def rebar_takeoff(doc, pdf_path, notes):
         "S102 corner lap",
     )
 
-    size, spacing = need(r"(\d+)M @ (\d+) O/C STIRRUPS", s201, "stirrups")
+    size, spacing = need(r"(\d+)M @ (\d+) O/C STIRRUPS", s201, "stirrups", said, "S201")
     hook = max(6 * BARS[size][1], 60) / 1000  # CSA A23.1 135 deg hook extension
     loop = 2 * (width - 2 * cover) + 2 * (depth - 2 * cover) + 2 * hook
     add(
@@ -163,19 +173,20 @@ def rebar_takeoff(doc, pdf_path, notes):
         "S201",
     )
 
-    size, spacing = need(r"(\d+)M @ (\d+) EACH WAY", s201, "slab mesh")
+    size, spacing = need(r"(\d+)M @ (\d+) EACH WAY", s201, "slab mesh", said, "S201")
     slab_area = slab.area * to_m**2
     mesh = 2 * slab_area / (spacing / 1000)  # both directions
     add(
         "slab bars, each way",
         size,
         1,
-        mesh * (1 + laps[size] / STOCK_LENGTH_M),
+        mesh,
         "S201 note 7",
+        mesh * laps[size] / STOCK_LENGTH_M,
     )
 
     size, spacing, dowel = need(
-        r"(\d+)M @ (\d+)mm O/C\. TOP x (\d+)mm LG", s401, "slab dowels"
+        r"(\d+)M @ (\d+)mm O/C\. TOP x (\d+)mm LG", s401, "slab dowels", said, "S401"
     )
     perimeter = sum(b.exterior.length for b in bays) * to_m
     add(
@@ -186,8 +197,13 @@ def rebar_takeoff(doc, pdf_path, notes):
         "S401",
     )
 
+    said.append(
+        f"S101 cover {cover * 1000:.0f} mm and lap splice table; S102 corner bars; "
+        f"bars counted over the measured beam ({beam_length:.1f} m) and slab ({slab_area:.0f} m2)"
+    )
     for line in lines:
         line["kg"] = line["count"] * line["length_m"] * BARS[line["size"]][0]
+        line["lap_kg"] = line["count"] * line["lap_m"] * BARS[line["size"]][0]
     return lines
 
 
@@ -298,7 +314,8 @@ def pile_sizes(pdf_path, pile_length=None, helix_mm=None):
 def steel_takeoff(pdf_path, pile_length=None, helix_mm=None, pile_sizes_given=None):
     doc = pymupdf.open(pdf_path)
     notes = []
-    rebar = rebar_takeoff(doc, pdf_path, notes)
+    said = []
+    rebar = rebar_takeoff(doc, pdf_path, notes, said)
     sizes = pile_sizes(pdf_path, pile_length, helix_mm)
     piles = pile_takeoff(doc, pdf_path, notes, sizes, pile_sizes_given)
     factors = load_factors()
@@ -313,7 +330,13 @@ def steel_takeoff(pdf_path, pile_length=None, helix_mm=None, pile_sizes_given=No
     doc.close()
     return {
         "rebar": rebar,
+        # the bar marks as written, and the part of the rebar that is lap
+        # splices at the assumed stock length (not on the drawings)
+        "rebar_said": "; ".join(said),
+        "rebar_lap_kg": sum(line["lap_kg"] for line in rebar),
         "piles": piles,
+        # where the drawings say the pile supplier sets the sizes: (page, words)
+        "pile_left_open": words_of(pdf_path, LEFT_OPEN["pile"]),
         "pile": sizes,
         "pile_types": [p["type"] for p in piles if "type" in p],
         "notes": notes,
