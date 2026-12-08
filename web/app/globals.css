@@ -132,21 +132,30 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--brand); }
 .brand { display: inline-flex; align-items: center; gap: 10px; padding: 0 8px; color: var(--rail-ink); text-decoration: none; font: 600 18px/1 var(--display); letter-spacing: 0.01em; }
 .brand .mark { flex-shrink: 0; }
 .places { display: grid; gap: 2px; }
-.places a { display: flex; align-items: center; height: 36px; padding: 0 12px; color: var(--rail-ink-2); text-decoration: none; font-weight: 500; border-radius: var(--radius); }
+.places a { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; color: var(--rail-ink-2); text-decoration: none; font-weight: 500; border-radius: var(--radius); }
 .places a:hover { color: var(--rail-ink); background: var(--rail-2); }
 .places a[aria-current="page"] { color: var(--rail-ink); background: var(--rail-2); font-weight: 600; }
-.account { margin-top: auto; display: grid; gap: 6px; padding: 14px 12px 0; border-top: 1px solid var(--rail-rule); font-size: var(--fs-sm); }
+.nav-icon { flex-shrink: 0; }
+.avatar { grid-row: span 2; display: grid; place-items: center; width: 32px; height: 32px; background: var(--rail-2); color: var(--rail-ink); font: 600 15px/1 var(--display); }
+.account { margin-top: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 10px; padding: 14px 12px 0; border-top: 1px solid var(--rail-rule); font-size: var(--fs-sm); }
 .account .who { color: var(--rail-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account .link { justify-self: start; color: var(--rail-ink-2); text-decoration-color: var(--rail-rule); }
 .account .link:hover { color: var(--rail-ink); text-decoration-color: var(--rail-ink-2); }
 .rail :focus-visible { outline-color: var(--sign-open); }
 .workbar { position: sticky; top: 0; z-index: 35; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 56px; margin-left: var(--rail-w); padding: 8px 32px; background: var(--paper); border-bottom: 1px solid var(--rule); }
+.workbar-title { margin: 0 auto 0 0; font: 600 var(--fs-lg)/1 var(--display); }
 .workbar .file { margin-right: auto; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44ch; font-size: var(--fs-sm); }
 .appbar ~ main, .appbar ~ .site-foot { margin-left: var(--rail-w); }
-main { padding: 28px 32px 64px; }
+main { padding: 0; }
 
 /* the work surface */
-.sheet, .start { max-width: 1180px; margin: 0 auto; background: var(--paper); padding: var(--sheet-pad) 48px 56px; border: 1px solid var(--rule); container-type: inline-size; }
+.sheet, .start { max-width: none; margin: 0; min-height: calc(100vh - 57px); background: var(--paper); padding: 32px 40px 56px; container-type: inline-size; }
+.sheet > *, .start > * { max-width: 1240px; }
+/* sections of the report, one click away */
+.jump { display: flex; flex-wrap: wrap; gap: 4px; margin: -8px 0 24px; }
+.jump a { padding: 6px 12px; color: var(--ink-2); text-decoration: none; font-weight: 500; font-size: var(--fs-sm); background: var(--hover); }
+.jump a:hover { color: var(--ink); background: var(--brand-tint); }
+.sheet section { scroll-margin-top: 72px; }
 .sheet h1, .start h1 { font: 700 var(--fs-3xl)/1.1 var(--display); letter-spacing: -0.01em; margin: 0 0 24px; text-wrap: balance; }
 .sheet section { margin-top: 48px; }
 .sheet h2 { font: 600 var(--fs-xl)/1.2 var(--display); padding-top: 14px; border-top: 3px solid var(--rule-strong); margin-bottom: 16px; }
@@ -288,7 +297,7 @@ table.plain { width: 100%; border-collapse: collapse; }
 .appendix details details summary { font-weight: 500; }
 
 /* start */
-.start { max-width: 880px; margin-top: 16px; }
+.start > * { max-width: 880px; }
 .start h1 { margin-bottom: 8px; }
 .lead { color: var(--ink-2); font-size: var(--fs-lg); }
 .start .lead { margin: 0 0 28px; }
@@ -344,7 +353,8 @@ table.plain { width: 100%; border-collapse: collapse; }
 .audit .why { color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 200px; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
 
 /* loading screen */
-.loading { max-width: 1120px; margin: 0 auto; background: var(--paper); padding: var(--sheet-pad) 64px 64px; border: 1px solid var(--rule); }
+.loading { min-height: calc(100vh - 57px); background: var(--paper); padding: 32px 40px 56px; }
+.loading > * { max-width: 880px; }
 .loading h1 { font-size: var(--fs-3xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin: 6px 0 28px; color: var(--ink-3); }
 .load-steps { list-style: none; padding: 0; margin: 0 0 8px; border-top: 2px solid var(--rule-strong); max-width: 560px; }
 .load-steps li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); color: var(--ink-3); }
@@ -526,10 +536,10 @@ button.tip { cursor: pointer; text-decoration: none; }
 @media print { .flash { animation: none; } }
 
 /* drawing panel: the plans beside the report; click a wall for its measurement */
-.desk.with-panel { display: grid; grid-template-columns: minmax(0, 1120px) 480px; gap: 20px; justify-content: center; align-items: start; padding: 0 20px; }
-.desk.with-panel .sheet { margin: 0; min-width: 0; padding: 48px 48px 56px; }
+.desk.with-panel { display: grid; grid-template-columns: minmax(0, 1fr) 480px; align-items: start; }
+.desk.with-panel .sheet { min-width: 0; }
 /* under the work bar, and over the sheet so a hover card that reaches left is not hidden by it */
-.drawings { position: sticky; top: 68px; z-index: 34; max-height: calc(100vh - 80px); overflow-y: auto; background: var(--paper); padding: 20px 24px 24px; border: 1px solid var(--rule); }
+.drawings { position: sticky; top: 57px; z-index: 34; height: calc(100vh - 57px); overflow-y: auto; background: var(--paper); padding: 20px 24px 24px; border-left: 1px solid var(--rule); }
 .dp-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; border-bottom: 2px solid var(--rule-strong); margin-bottom: 12px; }
 .dp-head h2 { font-size: 16px; font-weight: 700; }
 .drawings .tabs { flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; }
@@ -745,7 +755,6 @@ a.wordmark { color: inherit; text-decoration: none; }
    Under 900 px the sheet loses its wide margins and each table scrolls sideways in its own section. */
 @media (max-width: 1639px) {
   .desk.with-panel { display: block; padding: 0; }
-  .desk.with-panel .sheet { margin: 0 auto; padding: var(--sheet-pad) 64px 64px; }
   .drawings { position: fixed; top: 0; right: 0; bottom: 0; z-index: 50; width: min(520px, 100vw); max-height: none; border: 0; border-left: 2px solid var(--rule-strong); }
 }
 @media (max-width: 1200px) {

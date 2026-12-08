@@ -98,7 +98,7 @@ export default function Settings() {
 
   return (
     <>
-      <TopBar place="settings" />
+      <TopBar place="settings" title="Settings" />
       <main>
         <div className="sheet settings">
           <h1>Settings</h1>

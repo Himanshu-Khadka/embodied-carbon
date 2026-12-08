@@ -48,7 +48,7 @@ export default function Developers() {
 
   return (
     <>
-      <TopBar place="api" />
+      <TopBar place="api" title="API" />
       <main>
         <div className="sheet api">
           <h1>Use Carbon Ledger from other tools</h1>

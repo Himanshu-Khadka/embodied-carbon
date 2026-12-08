@@ -173,7 +173,7 @@ function Idle({ stage, pick }: { stage: Stage; pick: () => void }) {
       <p className="drop-line">Drop the drawing set or model here</p>
       <p>
         <button className="btn primary" onClick={pick}>
-          Choose PDF
+          Choose file
         </button>
       </p>
       <p className="muted small">One PDF or IFC file, up to 150 MB</p>

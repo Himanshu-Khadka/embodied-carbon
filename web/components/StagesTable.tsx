@@ -33,7 +33,7 @@ interface Props {
 export function StagesTable({ stages, lines, area, on, onToggle }: Props) {
   const total = lines.filter((s) => on.has(s.id)).reduce((a, s) => a + s.kg, 0);
   return (
-    <section>
+    <section id="stages">
       <h2>Life cycle stages</h2>
       <table className="plain stages">
         <thead>

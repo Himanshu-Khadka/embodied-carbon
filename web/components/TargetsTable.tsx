@@ -15,7 +15,7 @@ export function TargetsTable({ results, jurisdiction }: Props) {
   const { local, other } = byRelevance(results, jurisdiction);
   const rows = [...local, ...other];
   return (
-    <section>
+    <section id="limits">
       <h2>Carbon limits</h2>
       <table className="plain targets">
         <thead>
