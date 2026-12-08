@@ -83,16 +83,20 @@ export function OpenItems({ report: R, items, total, choices, picks, confirmed, 
                   )}{" "}
                   {confirmed.includes(o.key) ? (
                     <>
-                      <span className="good">Confirmed</span>{" "}
+                      <span className="answered">
+                        <Sign kind="confirmed" /> Confirmed
+                      </span>{" "}
                       <button className="link" onClick={() => onConfirm(o.key, false)}>
                         Undo
                       </button>
                     </>
                   ) : o.done ? (
-                    <span className="good">Answered</span>
+                    <span className="answered">
+                      <Sign kind="confirmed" /> Answered
+                    </span>
                   ) : (
-                    <button className="btn" onClick={() => onConfirm(o.key, true)}>
-                      Confirm
+                    <button className="btn confirm" onClick={() => onConfirm(o.key, true)}>
+                      <Sign kind="confirmed" /> Confirm
                     </button>
                   )}
                 </td>

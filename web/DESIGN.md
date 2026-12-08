@@ -1,13 +1,11 @@
 # Carbon Ledger design
 
 **Theme:** site board (chosen by the owner on 2026-12-08, replacing the report-sheet look). A dark asphalt rail, a white work surface on a cool grey ground, and the sign code builders read every day: a square for what the drawings give (hollow when worked out from them), a circle for the builder's own answer, a triangle for what is still to confirm (`components/Sign.tsx`). One bar under the headline figures, the vouch bar, shows those three shares for the whole building. Square corners, firm rule bands over sections, compact rows. No eyebrow labels over headings.
-bold sans headings, label/value facts, ruled tables, two donuts. Data first, copy short.
 **Brand:** rail `--rail` #16202A; actions, focus and selection in sign blue `--brand` #175E9C; high-visibility yellow `--sign-open` #F2C200 means "still to confirm" and nothing else. The mark is the three signs (`components/TopBar.tsx`). "Carbon Ledger" is a working title: do not build the identity on the word "ledger".
-Green is for the mark, the one primary action on a view, focus, selected states and the current place. Never a gradient.
 **Type:** Barlow (a signage grotesque): Semi Condensed 500-700 for headings and figures (`--display`), regular width 400-600 for reading (`--sans`), tabular numbers; IBM Plex Mono for sheet codes and code. SIL Open Font License, bundled with @fontsource so the CSP stays `font-src 'self'`.
-bundled with @fontsource so the CSP keeps `font-src 'self'`. Scale: 12 / 13 / 14 body / 16 / 20 section / 28 form title / 36 page title.
-**Controls:** one button family (`.btn` secondary, `.btn.primary`, `.btn.quiet`, `.btn.danger`), 36 px high, 4 px radius.
-One input look (`.field`, and every input in `.auth-card` / `.set-form`): 36-40 px, focus = green border plus a soft green halo.
+Scale: 12.5 / 13.5 / 15 body / 17 / 22 section / 28 form titles / 34 page titles; headline figures 42.
+**Controls:** one button family (`.btn` secondary, `.btn.primary`, `.btn.quiet`, `.btn.danger`), 36 px high, 2 px radius.
+One input look (`.field`, and every input in `.auth-card` / `.set-form`): 36-40 px, focus = sign-blue border plus a soft blue halo.
 **States:** errors are a red-tinted box with a red border; warnings (gaps) the same in the yellow of "to confirm"; empty lists say what will
 appear there; loading shows the steps and the report's outline.
 **Flow:** sign in (one centred card) → Reports (upload panel, then saved projects; first visit shows what the report gives)
@@ -18,7 +16,7 @@ Settings is one sheet with a section list on the left and one topic per row.
 under 1200 px the app bar wraps; under 900 px the sheet loses its side margins and each table scrolls sideways in its own section.
 **Keeping your place:** the open project or sample is in the address (`/?project=7`), so refresh, Back and a shared link land on it.
 Edits to a saved project are kept on the device; "Start over from the drawings" clears them. Deleting a project asks first.
-**Chart colours:** building elements use a warm ramp (`--el-1..6`, as the CMHC embodied carbon donut does);
+**Chart colours:** building elements use a muted clay ramp (`--el-1..6`) and materials a neutral slate ramp (`--mat-1..7`), both quieter than the sign code on purpose;
 material families use a blue ramp (`--mat-1..7`). Identity is never colour alone: every slice has a legend
 row with label and %, and the materials table names both.
 **Adjectives:** exact, traceable, plain.

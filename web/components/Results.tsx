@@ -542,6 +542,7 @@ export function Results({ report: R, jurisdiction = "", limits, onStartOver }: {
         {R.plans[0] && !panel && (
           <button className="thumb-open" onClick={() => setPanel(true)} aria-label="Open the drawings" disabled={panel}>
             <PlanThumb plan={R.plans[0]} />
+            <span className="open-label">Open the drawings and 3D model</span>
           </button>
         )}
       </div>

@@ -14,11 +14,11 @@
   --hover: #F2F5F7;
 
   /* the rail */
-  --rail: #16202A;
-  --rail-2: #223040;      /* hover and the current place */
-  --rail-rule: #2E3D4D;
+  --rail: #1E2022;
+  --rail-2: #303437;      /* hover and the current place */
+  --rail-rule: #3D4246;
   --rail-ink: #F1F4F6;
-  --rail-ink-2: #A9B8C4;
+  --rail-ink-2: #B4B9BD;
 
   /* actions, focus and selection: the sign blue of "do this" */
   --brand: #175E9C;
@@ -40,21 +40,21 @@
   --danger: #B3261E;
   --danger-bg: #FBE9E7;
 
-  /* building elements: warm ramp, light to dark (as in the CMHC report) */
-  --el-1: #F2B48C;
-  --el-2: #EB8A55;
-  --el-3: #D9662B;
-  --el-4: #B5481C;
-  --el-5: #8A3016;
-  --el-6: #5C1D10;
+  /* building elements: a muted clay ramp, light to dark; quieter than the sign code on purpose */
+  --el-1: #E6C7B4;
+  --el-2: #D3A58C;
+  --el-3: #BC8468;
+  --el-4: #9C664C;
+  --el-5: #784A36;
+  --el-6: #523123;
   /* material families: blue ramp */
-  --mat-1: #A9C2EE;
-  --mat-2: #7FA3E4;
-  --mat-3: #5585D6;
-  --mat-4: #3567C2;
-  --mat-5: #1F4E9F;
-  --mat-6: #15397A;
-  --mat-7: #0C2553;
+  --mat-1: #D5DBE0;
+  --mat-2: #B5BFC8;
+  --mat-3: #94A1AD;
+  --mat-4: #748392;
+  --mat-5: #566573;
+  --mat-6: #3B4854;
+  --mat-7: #232D36;
   --neutral: #BDBDB8;
   --plan-paper: #FFFFFF;
 
@@ -103,10 +103,15 @@ button, input, select { font: inherit; color: inherit; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--paper); }
 .btn.primary:hover { background: var(--brand-2); border-color: var(--brand-2); }
+.btn.confirm { background: var(--brand); border-color: var(--brand); color: var(--paper); }
+.btn.confirm:hover { background: var(--brand-2); border-color: var(--brand-2); }
+.btn.confirm .sign { fill: var(--paper); }
+.open-items .answered { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sheet .open-items { margin-top: 28px; }
 .btn.quiet { border-color: transparent; background: none; }
 .btn.quiet:hover { background: var(--hover); border-color: transparent; }
 .btn.wide { width: 100%; height: 40px; }
-.link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); cursor: pointer; }
+.link { border: 0; background: none; padding: 0; text-align: start; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); cursor: pointer; }
 .link:hover { text-decoration-color: var(--ink); }
 .link:disabled { color: var(--ink-3); cursor: default; }
 
@@ -129,7 +134,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--brand); }
 .places { display: grid; gap: 2px; }
 .places a { display: flex; align-items: center; height: 36px; padding: 0 12px; color: var(--rail-ink-2); text-decoration: none; font-weight: 500; border-radius: var(--radius); }
 .places a:hover { color: var(--rail-ink); background: var(--rail-2); }
-.places a[aria-current="page"] { color: var(--rail-ink); background: var(--rail-2); box-shadow: inset 3px 0 0 var(--sign-open); }
+.places a[aria-current="page"] { color: var(--rail-ink); background: var(--rail-2); font-weight: 600; }
 .account { margin-top: auto; display: grid; gap: 6px; padding: 14px 12px 0; border-top: 1px solid var(--rail-rule); font-size: var(--fs-sm); }
 .account .who { color: var(--rail-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account .link { justify-self: start; color: var(--rail-ink-2); text-decoration-color: var(--rail-rule); }
@@ -157,8 +162,8 @@ main { padding: 28px 32px 64px; }
 .kpi-value .unit { font-size: var(--fs-sm); color: var(--ink-3); font-weight: 500; }
 
 /* who vouches: one bar for the whole building, in the three signs */
-.vouch { margin-bottom: 28px; padding: 14px 0 16px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.vouch-bar { display: flex; height: 14px; background: var(--hover); }
+.vouch { margin-bottom: 20px; padding: 14px 0 16px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.vouch-bar { display: flex; height: 24px; background: var(--hover); }
 .vouch-bar i { display: block; min-width: 0; transition: width 420ms cubic-bezier(0.16, 1, 0.3, 1); }
 .vouch-bar .seg-drawn { background: var(--ink); }
 .vouch-bar .seg-yours { background: var(--sign-yours); }
@@ -186,13 +191,13 @@ main { padding: 28px 32px 64px; }
 @container (max-width: 760px) { .facts, .charts { grid-template-columns: minmax(0, 1fr); } }
 .facts dd .block { font-weight: 400; margin-top: 2px; }
 .facts dd b { font-weight: 600; }
-.inline { border: 0; border-bottom: 1px dashed var(--ink-3); background: transparent; width: 72px; text-align: right; padding: 0 2px; font-weight: 600; border-radius: 0; }
+.inline { border: 0; border-bottom: 1px solid var(--rule-2); background: transparent; width: 72px; text-align: right; padding: 0 2px; font-weight: 600; border-radius: 0; }
 select.inline { width: auto; text-align: left; cursor: pointer; }
 .inline.place { width: 16ch; text-align: left; }
 .inline:hover, .inline:focus { border-bottom-color: var(--brand); border-bottom-style: solid; outline: none; background: var(--brand-tint); }
 .thumb { border: 1px solid var(--rule); background: var(--plan-paper); }
-.thumb img { display: block; width: 100%; height: 220px; object-fit: contain; }
-.thumb svg { display: block; width: 100%; height: 220px; padding: 12px; }
+.thumb img { display: block; width: 100%; height: 120px; object-fit: contain; }
+.thumb svg { display: block; width: 100%; height: 120px; padding: 12px; }
 .thumb-outline { fill: var(--hover); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .thumb-walls line { stroke: var(--ink-3); stroke-width: 1; }
 .thumb figcaption { font-size: 12px; color: var(--ink-3); padding: 6px 10px; border-top: 1px solid var(--rule); }
@@ -449,7 +454,8 @@ table.plain { width: 100%; border-collapse: collapse; }
 .auth-foot { color: var(--rail-ink-2); font-size: var(--fs-sm); }
 
 /* hover notes on headline figures: one plain line above the label */
-.tip { position: relative; cursor: help; text-decoration: underline dotted var(--rule); text-underline-offset: 3px; }
+.tip { position: relative; cursor: help; text-underline-offset: 3px; }
+.tip:hover, .tip:focus-visible { text-decoration: underline dotted var(--ink-3); }
 button.tip { cursor: pointer; text-decoration: none; }
 .tip::after {
   content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20;
@@ -481,7 +487,7 @@ button.tip { cursor: pointer; text-decoration: none; }
 @media print { .chev { display: none; } .audit .why { white-space: normal; max-width: none; } .bom td.item, .bom th:first-child { padding-left: 0; } }
 
 /* live totals: pinned to the top of the window once the headline figures scroll away */
-.totals { position: fixed; top: 0; left: 50%; z-index: 30; width: min(1120px, 100%); transform: translate(-50%, -100%); display: flex; align-items: baseline; gap: 20px; padding: 12px 64px; font-size: var(--fs-sm); background: var(--paper); border-bottom: 2px solid var(--rule-strong); box-shadow: 0 2px 6px rgb(0 0 0 / 0.04); visibility: hidden; transition: transform 160ms ease-out, visibility 0s 160ms; white-space: nowrap; }
+.totals { position: fixed; top: 0; left: calc(50% + var(--rail-w) / 2); z-index: 30; width: min(1120px, 100%); transform: translate(-50%, -100%); display: flex; align-items: baseline; gap: 20px; padding: 12px 64px; font-size: var(--fs-sm); background: var(--paper); border-bottom: 2px solid var(--rule-strong); box-shadow: 0 2px 6px rgb(0 0 0 / 0.04); visibility: hidden; transition: transform 160ms ease-out, visibility 0s 160ms; white-space: nowrap; }
 .totals.shown { transform: translate(-50%, 0); visibility: visible; transition: transform 160ms ease-out; }
 .totals b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
 .totals > span { flex-shrink: 0; }
@@ -563,6 +569,7 @@ button.tip { cursor: pointer; text-decoration: none; }
 .dp-swaps { list-style: none; padding: 0; margin: 0; }
 .dp-swaps li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
 .thumb-open { all: unset; display: block; cursor: pointer; }
+.thumb-open .open-label { display: block; margin-top: 8px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
 .thumb-open:disabled { cursor: default; }
 .thumb-open:not(:disabled):hover .thumb { border-color: var(--ink); }
 .thumb-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -739,7 +746,7 @@ a.wordmark { color: inherit; text-decoration: none; }
   /* the rail lies across the top; the work bar wraps under it */
   .rail { position: static; width: auto; flex-direction: row; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 10px 16px; }
   .places { display: flex; gap: 2px; }
-  .places a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--sign-open); }
+  .totals { left: 50%; }
   .account { margin: 0 0 0 auto; display: flex; align-items: center; gap: 16px; padding: 0; border: 0; }
   .account .who { display: none; }
   .workbar { position: static; margin-left: 0; padding: 8px 16px; flex-wrap: wrap; justify-content: flex-start; }
@@ -758,6 +765,14 @@ a.wordmark { color: inherit; text-decoration: none; }
   .charts { gap: 32px; }
   .sheet section, .start section { overflow-x: auto; }
   .sheet table.plain { min-width: 640px; }
+  /* the confirm list stacks: question, then your answer under it, so Confirm is never off-screen */
+  .sheet .open-items table.plain { min-width: 0; }
+  .open-items thead, .open-items td:nth-child(3) { display: none; }
+  .open-items tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .open-items td { border: 0; padding: 0; }
+  .open-items td:last-child { grid-column: 1 / -1; text-align: left; white-space: normal; }
+  .bar-head { flex-wrap: wrap; row-gap: 8px; }
+  .piles .muted.small { white-space: nowrap; }
   .start table.plain { min-width: 460px; }
   .totals { padding: 10px 20px; gap: 12px; }
   .finish { flex-wrap: wrap; justify-content: flex-start; }

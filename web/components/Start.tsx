@@ -37,7 +37,7 @@ export function Start({ stage, onFile, projects = [], onOpen, onDelete, onCompar
   return (
     <div className="start">
       <h1>New report</h1>
-      <p className="lead">Upload one vector PDF with the architectural and structural sheets.</p>
+      <p className="lead">Upload one PDF with the architectural and structural sheets. Vector sets read best; scanned sets are read off the picture.</p>
       <div
         className={`drop${over ? " over" : ""}${stage.kind === "error" ? " failed" : ""}`}
         onDragOver={(e) => {
@@ -176,7 +176,7 @@ function Idle({ stage, pick }: { stage: Stage; pick: () => void }) {
           Choose PDF
         </button>
       </p>
-      <p className="muted small">Vector PDF, up to 150 MB</p>
+      <p className="muted small">One PDF, up to 150 MB</p>
       {stage.kind === "error" && (
         <p className="error" role="alert">
           {stage.message}
