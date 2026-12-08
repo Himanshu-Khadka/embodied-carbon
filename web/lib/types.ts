@@ -132,6 +132,11 @@ export interface Plan {
   zoom?: number; // image px per page pt
   // windows and doors found in the outside walls, in image px (engine version 20 on)
   openings?: { kind: "window" | "door" | "garage"; line: [number, number, number, number]; height_m: number; sill_m: number; height_read?: boolean }[];
+  // stair runs read off the plan, in image px (engine version 24 on): line from the middle of the first tread
+  // line to the last, bottom to top when an UP or DN label gave the direction (null: no label)
+  stairs?: { line: [number, number, number, number]; width_m: number; treads: number; going_m: number; direction: "up" | "down" | null; risers: number | null }[];
+  // hinged interior doors, shut: hinge to latch, in image px (engine version 24 on)
+  doors?: { line: [number, number, number, number] }[];
   storey?: string; // floor name the BoQ rows use ("Main", "Second")
   width: number;
   height: number;

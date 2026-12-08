@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildModel, edgeDistance, gableTriangles, grow, metresPerPx, overlap, partIs, partRows, placeOn, type Pt, roofForm, roofTriangles } from "@/lib/model3d";
+import { buildModel, edgeDistance, flights, gableTriangles, grow, metresPerPx, overlap, partIs, partRows, placeOn, type Pt, roofForm, roofTriangles, type Run } from "@/lib/model3d";
 import type { Plan, Report } from "@/lib/types";
 import { report } from "./fixture";
 
@@ -333,5 +333,100 @@ describe("outlines as the engine sends them", () => {
     const m = buildModel(house([{ ...plan("Main"), outline: [] }]));
     expect(m.parts).toEqual([]);
     expect(m.size.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe("stairs between two floors", () => {
+  const run = (a: Pt, b: Pt, n: number, known = false): Run => ({ a, b, w: 0.9, n, going: 0.26, known, lower: false, upper: false });
+
+  it("joins the foot the lower plan shows with the whole run the upper plan shows", () => {
+    // no labels: the lower plan's five lines lie at the south end, so that end is the foot
+    const lower = [{ ...run([0, 3.12], [0, 2.08], 5), lower: true }];
+    const upper = [{ ...run([0, 0], [0, 3.12], 13), upper: true }];
+    const { flights: f, used, lost } = flights(lower, upper, 2.8, 14);
+    expect(f).toHaveLength(1);
+    expect(lost).toBe(0);
+    expect([...used]).toEqual([0]);
+    expect(f[0].steps).toHaveLength(12);
+    expect(f[0].steps[0].a).toEqual([0, 3.12]); // the foot
+    expect(f[0].steps[0].y).toBeCloseTo(2.8 / 13); // 13 lines: 13 risers floor to floor
+    expect(f[0].steps[11].y).toBeCloseTo((12 * 2.8) / 13);
+  });
+
+  it("chains runs that turn into each other and counts the winders' risers at the turn", () => {
+    // lower plan: three lines going west from an UP label; upper plan: six lines going south, no label
+    const lower = [{ ...run([2, 0], [1.48, 0], 3, true), lower: true }];
+    const upper = [{ ...run([0.6, 2.2], [0.6, 0.9], 6), upper: true }];
+    const { flights: f, lost } = flights(lower, upper, 2.8, 14);
+    expect(lost).toBe(0);
+    expect(f).toHaveLength(1);
+    expect(f[0].risers).toBe(14);
+    const ys = f[0].steps.map((s) => Math.round(s.y / 0.2));
+    // 3 + 6 lines of 14 risers: the other five are at the turn
+    expect(ys).toEqual([1, 2, 9, 10, 11, 12, 13]);
+    expect(f[0].steps[2].a).toEqual([0.6, 0.9]); // the upper run starts at the end next to the lower run's head
+  });
+
+  it("does not draw a run it cannot place", () => {
+    const { flights: f, lost } = flights([], [{ ...run([0, 0], [0, 1], 4), upper: true }], 2.8, null);
+    expect(f).toHaveLength(0);
+    expect(lost).toBe(1);
+  });
+
+  it("puts the stairs, interior doors and read foundation in the model", () => {
+    const main: Plan = {
+      ...plan("Main", 2.8),
+      stairs: [{ line: [20, 31.2, 20, 0], width_m: 0.9, treads: 13, going_m: 0.26, direction: "up", risers: 14 }],
+      doors: [{ line: [50, 20, 50, 28] }],
+    };
+    const r = house([main, plan("Second", 2.5)]);
+    r.boq = [
+      { category: "Concrete", assembly: "S201", item: "Grade beam", qty: 12, unit: "m3", material: "concrete", kgco2e: 4000, status: "measured", note: "12.0 m2 x 1000 mm", floor: "Foundation" },
+      { category: "Concrete", assembly: "S201", item: "Slab on grade", qty: 13, unit: "m3", material: "concrete", kgco2e: 3000, status: "measured", note: "100.0 m2 x 130 mm", floor: "Foundation" },
+    ];
+    const m = buildModel(r);
+    const stair = m.parts.find((p) => p.kind === "stair");
+    expect(stair?.kind === "stair" && stair.steps.length).toBe(12);
+    expect(stair?.rows).toEqual([]); // drawn only
+    const door = m.parts.find((p) => p.kind === "opening" && p.interior);
+    const host = m.parts.find((p) => p.kind === "wall" && door?.kind === "opening" && p.id === door.wall);
+    expect(host?.kind === "wall" && host.holes).toEqual([{ u0: 2, u1: expect.closeTo(2.8), v0: 0, v1: 2.03 }]);
+    const beam = m.parts.find((p) => p.id === "beam-0");
+    expect(beam?.kind === "slab" && [beam.y0, beam.t, beam.rows]).toEqual([-1, expect.closeTo(0.87), [0]]);
+    const slab = m.parts.find((p) => p.id === "slab-0");
+    expect(slab?.kind === "slab" && [slab.t, slab.rows]).toEqual([0.13, [1]]);
+    expect(partRows(r, beam!)).toEqual([0]);
+  });
+});
+
+describe("carbon colours and the parts drawn without carbon", async () => {
+  const { describe: tell, shareClass } = await import("@/components/Model3D");
+
+  it("puts a part's share of the carbon in one of six classes, pale to red", () => {
+    expect([0, 0.4, 0.5, 1.9, 4, 9.9, 10, 60].map(shareClass)).toEqual([0, 0, 1, 2, 3, 4, 5, 5]);
+  });
+
+  it("gives piles their own rows, and stairs and interior doors none", () => {
+    const main: Plan = {
+      ...plan("Main", 2.8),
+      stairs: [{ line: [20, 31.2, 20, 0], width_m: 0.9, treads: 13, going_m: 0.26, direction: "up", risers: 14 }],
+      doors: [{ line: [50, 20, 50, 28] }],
+    };
+    const pile = { id: "P1", label: "", count: 4, load_kN: null, od_mm: 219, wall_mm: 6.7, length_m: 6, helices: 1, helix_mm: 356, helix_t_mm: 12.7, kg_each: 200, from: { length_m: "assumed" }, row: 1 };
+    const R: Report = {
+      ...house([main, plan("Second", 2.5)]),
+      piles: [pile],
+      boq: [
+        { category: "Concrete", assembly: "S201", item: "Slab on grade", qty: 13, unit: "m3", material: "concrete", kgco2e: 3000, status: "measured", floor: "Foundation" },
+        { category: "Screw piles", assembly: "S201", item: "pile shafts", qty: 800, unit: "kg", material: "steel", kgco2e: 1600, status: "assumed", floor: "Foundation" },
+      ],
+    };
+    const parts = buildModel(R).parts;
+    const told = (kind: string) => tell(R, [3000, 1600], {}, parts.find((x) => x.kind === kind && !(x.kind === "opening" && !x.interior))!, parts);
+    expect(told("piles")).toMatchObject({ kg: 1600, line: expect.stringContaining("4 piles, 6.0 m long (length assumed)") });
+    // the slab keeps the rest of the foundation: the piles are not counted twice
+    expect(tell(R, [3000, 1600], {}, parts.find((x) => x.id === "slab-0")!, parts).kg).toBe(3000);
+    expect(told("stair")).toMatchObject({ kg: 0, line: expect.stringContaining("14 risers as written, 200 mm each") });
+    expect(told("opening")).toMatchObject({ kg: 0, title: "Interior door, main floor" });
   });
 });
