@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ELEMENTS, elementColor } from "@/lib/elements";
 import { fmt } from "@/lib/format";
 import { buildModel, elementKg, type Part, partIs, type Sheet, signedArea } from "@/lib/model3d";
@@ -27,10 +28,13 @@ interface Props {
 type Show = "all" | "floor";
 type Colour = "look" | "part" | "carbon";
 
-const STEPS = 6; // carbon colour classes at most
-
-/** Colour token step for class i of n, spread over the 6-step warm ramp. */
-const rampStep = (i: number, n: number) => (n <= 1 ? 3 : 1 + Math.round((i * 5) / (n - 1)));
+/**
+ * Carbon colours: a part's share of the building's carbon, %, in six classes
+ * from pale to red (--heat-1..6). The same classes on every building, so two
+ * models read alike.
+ */
+export const SHARE_BREAKS = [0.5, 1, 2, 5, 10];
+export const shareClass = (pct: number): number => SHARE_BREAKS.filter((b) => pct >= b).length;
 
 /** Read a colour token from the page so the model uses the report's palette. */
 function token(name: string, fallback: string): THREE.Color {
@@ -38,22 +42,6 @@ function token(name: string, fallback: string): THREE.Color {
   return new THREE.Color(v || fallback);
 }
 const cssVar = (v: string) => v.replace(/^var\((--[\w-]+)\)$/, "$1");
-
-/** Up to STEPS - 1 class breaks at quantiles of kg per m², rounded and distinct. */
-export function carbonBreaks(values: number[]): number[] {
-  const vals = values.filter((v) => v > 0).sort((a, b) => a - b);
-  if (vals.length < 2) return [];
-  const nice = (v: number) => {
-    const p = 10 ** Math.floor(Math.log10(v));
-    return Math.round(v / p) * p;
-  };
-  const out: number[] = [];
-  for (let i = 1; i < STEPS; i++) {
-    const b = nice(vals[Math.floor((i * vals.length) / STEPS)]);
-    if (b > vals[0] && !out.includes(b) && (!out.length || b > out[out.length - 1])) out.push(b);
-  }
-  return out;
-}
 
 const area = (poly: [number, number][]) => Math.abs(signedArea(poly));
 
@@ -80,13 +68,29 @@ export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, 
       m2: len * part.h,
     };
   }
+  const own = (part.rows ?? []).reduce((s, i) => s + kg[i], 0); // parts that carry their own rows
+  if (part.kind === "stair")
+    return {
+      title: `Stairs up from the ${part.storey.toLowerCase()} floor`,
+      line: `${part.risers} risers${part.written ? " as written" : " worked out from the storey height"}, ${fmt(part.rise * 1000)} mm each, ${fmt(part.w, 2)} m wide · drawn only, no carbon row`,
+      kg: 0,
+      m2: 0,
+    };
+  if (part.kind === "piles")
+    return {
+      title: "Screw piles",
+      line: `${part.at.length} piles, ${fmt(part.len, 1)} m long${part.assumed ? " (length assumed)" : ""} · their places are not read`,
+      kg: own,
+      m2: 0,
+    };
   if (part.kind === "opening") {
     // its share, by area, of the windows and doors on its floor
     const w = Math.hypot(part.b[0] - part.a[0], part.b[1] - part.a[1]);
     const a = w * part.h;
+    if (part.interior) return { title: `Interior door, ${part.storey.toLowerCase()} floor`, line: `${fmt(w, 2)} m × ${fmt(part.h, 2)} m, typical height · drawn only, no carbon row`, kg: 0, m2: a };
     // rows on the opening's own floor are shared on that floor; many takeoffs list windows and doors once
     // for the house, on no floor: that is shared by the openings on floors with no rows of their own
-    const openings = parts.filter((x): x is Extract<Part, { kind: "opening" }> => x.kind === "opening");
+    const openings = parts.filter((x): x is Extract<Part, { kind: "opening" }> => x.kind === "opening" && !x.interior);
     const listed = (floor: string) => elementKg(R, kg, "openings", floor);
     const own = listed(part.floor);
     const onFloor = own || elementKg(R, kg, "openings") - [...new Set(openings.map((x) => x.floor))].reduce((s, f) => s + listed(f), 0);
@@ -111,13 +115,15 @@ export function describe(R: Report, kg: number[], edits: WallEdits, part: Part, 
       m2: part.area,
     };
   }
-  const c = elementKg(R, kg, part.element, part.floor);
-  const a = area(part.poly);
+  const c = part.rows ? own : elementKg(R, kg, part.element, part.floor);
+  const a = area(part.poly) - (part.kind === "slab" && part.hole ? area(part.hole) : 0);
   if (part.kind === "slab") {
     const ground = part.element === "foundations";
+    const beam = !!part.hole;
     return {
-      title: ground ? "Foundation and ground slab" : `${part.storey} floor structure`,
-      line: `${fmt(a, 1)} m² ${ground ? "footprint" : "floor"}`,
+      title: beam ? "Grade beam" : !ground ? `${part.storey} floor structure` : part.read ? "Ground slab" : "Foundation and ground slab",
+      // the beam is drawn from under the slab down; its depth as read runs from the floor (y = 0)
+      line: `${fmt(a, 1)} m² ${beam ? "on plan" : ground ? "footprint" : "floor"}${part.read ? `, ${fmt((beam ? -part.y0 : part.t) * 1000)} mm deep` : ""}`,
       kg: c,
       m2: a,
     };
@@ -321,7 +327,7 @@ function openingMeshes(p: Extract<Part, { kind: "opening" }>, look: Record<strin
     out.push(m);
   };
   const ft = 0.06; // frame width
-  const set = 0.06; // how far in from the outside face
+  const set = p.interior ? Math.max((p.t - 0.08) / 2, 0) : 0.06; // how far in from the outside face; inside doors sit mid-wall
   // frame: the opening's outline with its middle taken out
   const outer = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(w, 0), new THREE.Vector2(w, p.h), new THREE.Vector2(0, p.h)]);
   const inner = p.type === "window" ? [ft, ft, w - ft, p.h - ft] : [ft, 0, w - ft, p.h - ft];
@@ -392,13 +398,45 @@ function sheetMesh(sheet: Sheet, poly: [number, number][], y: number, loaded: ()
   return m;
 }
 
-function slabMesh(poly: [number, number][], y0: number, t: number): THREE.BufferGeometry {
+function slabMesh(poly: [number, number][], y0: number, t: number, hole?: [number, number][]): THREE.BufferGeometry {
   // shape y = -z, extruded along +z, then turned so the extrusion points up
   const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  if (hole) shape.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
   const g = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
   g.rotateX(-Math.PI / 2);
   g.translate(0, y0, 0);
   return g;
+}
+
+/** One geometry from many; the pieces are freed. */
+function merged(pieces: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(pieces) ?? new THREE.BufferGeometry();
+  for (const x of pieces) x.dispose();
+  return g;
+}
+
+/** A flight of stairs: one block per step, a riser high, from tread line to tread line. */
+function stairMesh(p: Extract<Part, { kind: "stair" }>): THREE.BufferGeometry {
+  return merged(
+    p.steps.map((s) => {
+      const going = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+      const g = new THREE.BoxGeometry(going, p.rise, p.w);
+      g.rotateY(-Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]));
+      g.translate((s.a[0] + s.b[0]) / 2, s.y - p.rise / 2, (s.a[1] + s.b[1]) / 2);
+      return g;
+    }),
+  );
+}
+
+/** Screw pile shafts hanging from the underside of the foundation. */
+function pilesMesh(p: Extract<Part, { kind: "piles" }>): THREE.BufferGeometry {
+  return merged(
+    p.at.map(([x, z]) => {
+      const g = new THREE.CylinderGeometry(p.r, p.r, p.len, 12);
+      g.translate(x, p.y0 - p.len / 2, z);
+      return g;
+    }),
+  );
 }
 
 function roofMesh(p: Extract<Part, { kind: "roof" }>): THREE.BufferGeometry {
@@ -436,7 +474,42 @@ export function Model3D(p: Props) {
   const [rowHover, setRowHover] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
+  const [large, setLarge] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const largeButton = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+
+  // large view: the page behind stays put, the keys go to the model, and closing returns to the button
+  useEffect(() => {
+    if (!large) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    box.current?.focus();
+    const button = largeButton.current;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLarge(false);
+    };
+    document.addEventListener("keydown", onKey); // Escape closes it wherever the focus is
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = before;
+      button?.focus();
+    };
+  }, [large]);
+  /** Tab stays inside the large view. */
+  const largeKeys = (e: React.KeyboardEvent) => {
+    if (!large || e.key !== "Tab" || !frame.current) return;
+    const stops = [...frame.current.querySelectorAll<HTMLElement>("button, [tabindex='0']")].filter((x) => x.offsetParent !== null);
+    const [first, last] = [stops[0], stops[stops.length - 1]];
+    if (!first || !last) return;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
     scene: THREE.Scene;
@@ -468,9 +541,11 @@ export function Model3D(p: Props) {
     () => new Map(model.parts.map((part) => [part.id, describe(R, p.kg, p.edits, part, model.parts)])),
     [model, R, p.kg, p.edits],
   );
-  const breaks = useMemo(() => carbonBreaks([...info.values()].map((d) => (d.m2 > 0 ? d.kg / d.m2 : 0))), [info]);
   // carbon of each building element, for the parts table
   const total = p.kg.reduce((a, b) => a + b, 0);
+  // each part's share of the building's carbon, %: what the carbon colours and the hover card show
+  const pct = (kg: number) => (total > 0 ? (100 * kg) / total : 0);
+  const uncounted = [...info.values()].some((d) => d.kg <= 0);
   const elements = ELEMENTS.map((e) => ({ ...e, kg: elementKg(R, p.kg, e.id) })).filter((e) => e.kg > 0);
   const element = rowHover ?? p.element;
   const hoverId = hover?.part.id;
@@ -568,12 +643,16 @@ export function Model3D(p: Props) {
         part.kind === "wall"
           ? wallMesh(part)
           : part.kind === "slab"
-            ? slabMesh(part.poly, part.y0, part.t)
+            ? slabMesh(part.poly, part.y0, part.t, part.hole)
             : part.kind === "roof"
               ? roofMesh(part)
               : part.kind === "gable"
                 ? trisMesh(part.tris)
-                : null;
+                : part.kind === "stair"
+                  ? stairMesh(part)
+                  : part.kind === "piles"
+                    ? pilesMesh(part)
+                    : null;
       let mesh: THREE.Mesh;
       let extra: THREE.Mesh[] = [];
       if (geo) {
@@ -594,7 +673,7 @@ export function Model3D(p: Props) {
         for (const x of extra) t.group.add(x);
       }
       // the floor plan drawing on its floor, inside the outline: walls stand on their own lines
-      const sheet = part.kind === "slab" ? model.sheets.find((x) => x.slab === part.id) : undefined;
+      const sheet = part.kind === "slab" && !part.hole ? model.sheets.find((x) => x.slab === part.id) : undefined;
       if (sheet && part.kind === "slab") mesh.add(sheetMesh(sheet, part.poly, part.y0 + part.t, () => (t.dirty = true)));
       mesh.name = info.get(part.id)?.title ?? part.id;
       mesh.userData = { ...mesh.userData, id: part.id };
@@ -684,9 +763,11 @@ export function Model3D(p: Props) {
     const lookMode = colour === "look";
     if (t.grid) t.grid.visible = !lookMode;
     t.ground.visible = lookMode;
-    const ramp = Array.from({ length: STEPS }, (_, i) => token(`--el-${rampStep(i, breaks.length + 1)}`, "#cccccc"));
+    const ramp = Array.from({ length: SHARE_BREAKS.length + 1 }, (_, i) => token(`--heat-${i + 1}`, "#cccccc"));
+    const none = token("--heat-0", "#eeeeee"); // parts with no carbon row
+    const wood = token("--m3d-wood", "#c8b08a");
     const elCol = new Map(ELEMENTS.map((e) => [e.id, token(cssVar(elementColor(e)), "#cccccc")]));
-    const placed = model.parts.some((x) => x.kind === "opening");
+    const placed = model.parts.some((x) => x.kind === "opening" && !x.interior);
     for (const { mesh, part, extra } of t.meshes.values()) {
       const vis = visible(part);
       mesh.visible = vis;
@@ -694,17 +775,18 @@ export function Model3D(p: Props) {
       const d = info.get(part.id)!;
       let c: THREE.Color;
       if (colour === "carbon") {
-        const v = d.m2 > 0 ? d.kg / d.m2 : 0;
-        c = ramp[breaks.filter((b) => v >= b).length];
-      } else if (lookMode) {
+        c = d.kg > 0 ? ramp[shareClass(pct(d.kg))] : none;
+      } else if (part.kind === "stair") c = wood;
+      else if (lookMode) {
         if (part.kind === "wall") c = part.exterior ? real.cladding : real.interior;
         else if (part.kind === "gable") c = real.cladding;
         else if (part.kind === "slab") c = part.element === "foundations" ? real.concrete : real.floor;
+        else if (part.kind === "piles") c = real.concrete;
         else if (part.kind === "roof") c = real.roofing;
         else c = real.trim;
       } else if (part.kind === "wall" || part.kind === "gable") c = part.kind === "gable" || part.exterior ? col.exterior : col.interior;
-      else if (part.kind === "slab") c = part.element === "foundations" ? col.foundations : col.floors;
-      else if (part.kind === "opening") c = elCol.get("openings")!;
+      else if (part.kind === "slab" || part.kind === "piles") c = part.element === "foundations" ? col.foundations : col.floors;
+      else if (part.kind === "opening") c = part.interior ? col.interior : elCol.get("openings")!;
       else c = col.roof;
       const isWall = part.kind === "wall";
       const picked = p.pick?.part
@@ -742,6 +824,9 @@ export function Model3D(p: Props) {
       for (const x of extra) {
         const xm = x.material as THREE.MeshStandardMaterial;
         xm.opacity = fade ? 0.35 : x.userData.role === "glass" ? 0.9 : 1;
+        // in the carbon colours a window or door is one colour all over
+        const kept = t.look[x.userData.role === "glass" ? "glass" : x.userData.role === "panel" ? (part.kind === "opening" && part.type === "garage" ? "garage" : "door") : "trim"];
+        xm.color.copy(colour === "carbon" ? base : kept.color);
       }
       // outlines: soft in the real look, drawn in the diagrams
       for (const ch of mesh.children) {
@@ -751,7 +836,7 @@ export function Model3D(p: Props) {
     }
     t.dirty = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- visible() reads show/current
-  }, [model, info, breaks, colour, show, current, p.pick, p.lit, p.edits, hoverId, element, p.floor, finish, textures]);
+  }, [model, info, total, colour, show, current, p.pick, p.lit, p.edits, hoverId, element, p.floor, finish, textures]);
 
   // the siding and roofing patterns live as long as the finish they were drawn for
   useEffect(
@@ -821,7 +906,8 @@ export function Model3D(p: Props) {
     } else {
       const again = p.pick?.part === part.id;
       p.onPick(part.plan, again ? null : { part: part.id });
-      p.onElement(again ? null : part.element);
+      // a part drawn with no carbon row (stairs, an interior door) has nothing to show in the charts
+      p.onElement(again || part.rows?.length === 0 ? null : part.element);
     }
   };
 
@@ -848,12 +934,16 @@ export function Model3D(p: Props) {
     p.onElement(p.element === id ? null : id);
   };
   const d = hover ? info.get(hover.part.id) : undefined;
-  const lo = (i: number) => (i === 0 ? 0 : breaks[i - 1]);
 
   if (failed) return <p className="muted small">This browser can&apos;t draw the 3D model (WebGL is off).</p>;
 
   return (
-    <div className="m3d">
+    <div
+      ref={frame}
+      className={large ? "m3d m3d-large" : "m3d"}
+      {...(large ? { role: "dialog", "aria-modal": true, "aria-label": "3D model, large view" } : {})}
+      onKeyDown={largeKeys}
+    >
       <div className="m3d-bar small">
         <span className="seg" role="group" aria-label="Show">
           <button aria-pressed={show === "all"} onClick={() => setShow("all")}>
@@ -871,9 +961,12 @@ export function Model3D(p: Props) {
             Parts
           </button>
           <button aria-pressed={colour === "carbon"} onClick={() => setColour("carbon")}>
-            kgCO₂e per m²
+            Carbon share
           </button>
         </span>
+        <button ref={largeButton} className="btn quiet m3d-size" onClick={() => setLarge(!large)}>
+          {large ? "Close" : "Large view"}
+        </button>
       </div>
       <div
         ref={box}
@@ -919,21 +1012,30 @@ export function Model3D(p: Props) {
           <b>{d.title}</b>
           <div className="num">{d.line}</div>
           <div className="num">
-            {fmt(d.kg)} kgCO₂e{d.m2 > 0 && <span className="muted"> · {fmt(d.kg / d.m2, 1)} per m²</span>}
+            {fmt(d.kg)} kgCO₂e
+            {d.kg > 0 && <span> · {fmt(pct(d.kg), 1)}% of the building</span>}
+            {d.kg > 0 && d.m2 > 0 && <span className="muted"> · {fmt(d.kg / d.m2, 1)} per m²</span>}
           </div>
         </div>
       )}
-      {colour === "carbon" && breaks.length > 0 ? (
+      <div className="m3d-side">
+      {colour === "carbon" && (
         <div className="plan-legend small m3d-ramp">
-          <span className="muted">kgCO₂e per m²</span>
-          {Array.from({ length: breaks.length + 1 }, (_, i) => (
+          <span className="muted">Each part&apos;s share of the building&apos;s carbon</span>
+          {[...SHARE_BREAKS, null].map((hi, i) => (
             <span key={i}>
-              <i className="sw" style={{ background: `var(--el-${rampStep(i, breaks.length + 1)})` }} />
-              <span className="num">{i === breaks.length ? `${fmt(lo(i))}+` : `${fmt(lo(i))}–${fmt(breaks[i])}`}</span>
+              <i className="sw block-sw" style={{ background: `var(--heat-${i + 1})` }} />
+              <span className="num">{hi === null ? `${SHARE_BREAKS[i - 1]}% and over` : i === 0 ? `under ${hi}%` : `${SHARE_BREAKS[i - 1]}–${hi}%`}</span>
             </span>
           ))}
+          {uncounted && (
+            <span>
+              <i className="sw block-sw" style={{ background: "var(--heat-0)" }} />
+              no carbon row
+            </span>
+          )}
         </div>
-      ) : null}
+      )}
 
       <table className="plain compact m3d-parts">
         <thead>
@@ -979,6 +1081,7 @@ export function Model3D(p: Props) {
           ))}
         </ul>
       )}
+      </div>
     </div>
   );
 }
