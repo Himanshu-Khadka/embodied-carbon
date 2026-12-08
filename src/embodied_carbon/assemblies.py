@@ -103,7 +103,18 @@ def parse_assemblies(pdf_path):
         ]
         if not row_tags or not layers:
             continue
-        assemblies[row_tags[0][1]] = {"title": title, "layers": layers}
+        # PERFORMANCE column of the row: ratings and requirements such as
+        # "RIGID INSULATION TO BE NON COMBUSTIBLE"
+        notes = sorted(
+            (s for s in in_row if rect.x0 + 250 <= s[0].x0 < rect.x0 + 520),
+            key=lambda s: (round(s[0].y0), s[0].x0),
+        )
+        assemblies[row_tags[0][1]] = {
+            "title": title,
+            "layers": layers,
+            "notes": " ".join(s[1] for s in notes),
+            "page": page.number + 1,
+        }
 
     doc.close()
     return assemblies
