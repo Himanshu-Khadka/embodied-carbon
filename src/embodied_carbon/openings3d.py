@@ -232,3 +232,66 @@ def wall_openings(page, outline_pt, segments, mm_per_pt, pdf_path=None, index=No
                     }
                 )
     return found
+
+
+LEAF_MM = (550, 1100)  # a door leaf drawn open: this long ...
+LEAF_T_MM = (25, 70)  # ... and this thick
+SWING_STEPS = 9  # the quarter circle in 10-degree steps; a swing covers most of them
+
+
+def interior_doors(page: pymupdf.Page, outline_pt: list[tuple[float, float]], mm_per_pt: float) -> list[dict[str, list[tuple[float, float]]]]:
+    """Hinged doors inside the building, from how plans draw them: the leaf
+    standing open (a thin box from the hinge) and its swing (a quarter
+    circle, solid or dashed, from the leaf's tip to where it latches).
+
+    Returns [{"pt": [hinge, latch]}] in PDF points: the door when shut.
+    Doors in the outside wall are left to wall_openings.
+    """
+    from shapely.geometry import LineString, Polygon
+
+    inside = Polygon(outline_pt)
+    shell = inside.exterior
+    leaves, dots = [], []
+    for drawing in page.get_drawings():
+        if not drawing.get("color"):
+            continue
+        r = drawing["rect"]
+        long_mm, short_mm = max(r.width, r.height) * mm_per_pt, min(r.width, r.height) * mm_per_pt
+        if LEAF_MM[0] <= long_mm <= LEAF_MM[1] and LEAF_T_MM[0] <= short_mm <= LEAF_T_MM[1]:
+            if r.width >= r.height:
+                ends = ((r.x0, (r.y0 + r.y1) / 2), (r.x1, (r.y0 + r.y1) / 2))
+            else:
+                ends = (((r.x0 + r.x1) / 2, r.y0), ((r.x0 + r.x1) / 2, r.y1))
+            if inside.contains(LineString(ends)):
+                leaves.append(ends)
+        for a, b in drawing_segments(drawing):  # short strokes: the pieces of a swing
+            if math.dist(a, b) * mm_per_pt < 200:
+                dots.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+    found = []
+    for ends in leaves:
+        best = None
+        for hinge, tip in (ends, ends[::-1]):
+            radius = math.dist(hinge, tip)
+            ux, uy = (tip[0] - hinge[0]) / radius, (tip[1] - hinge[1]) / radius
+            steps = {1: set(), -1: set()}  # which way it swings: left or right of the leaf
+            for x, y in dots:
+                dx, dy = x - hinge[0], y - hinge[1]
+                if abs(dx) > 1.1 * radius or abs(dy) > 1.1 * radius or abs(math.hypot(dx, dy) - radius) > 0.04 * radius:
+                    continue
+                along, across = dx * ux + dy * uy, dx * uy - dy * ux
+                angle = math.degrees(math.atan2(abs(across), along))
+                if 3 < angle < 93:
+                    steps[1 if across > 0 else -1].add(int(angle // (90 / SWING_STEPS)))
+            for side, hit in steps.items():
+                if len(hit) >= SWING_STEPS - 3 and (best is None or len(hit) > best[0]):
+                    latch = (hinge[0] + side * uy * radius, hinge[1] - side * ux * radius)
+                    best = (len(hit), hinge, latch)
+        if not best:
+            continue
+        _, hinge, latch = best
+        door = LineString([hinge, latch])
+        if not inside.contains(door) or shell.distance(door.centroid) * mm_per_pt < BAND_MM:
+            continue  # in the outside wall
+        if not any(math.dist(hinge, d["pt"][0]) < 2 and math.dist(latch, d["pt"][1]) < 2 for d in found):
+            found.append({"pt": [hinge, latch]})
+    return found
