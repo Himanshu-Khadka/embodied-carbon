@@ -21,12 +21,13 @@ from embodied_carbon.model_walls import drawn_walls
 from embodied_carbon.piles import SIZES
 from embodied_carbon.ranges import carbon_range
 from embodied_carbon.scans import scan_info, vectorize
+from embodied_carbon.specs import dwellings, stated_area
 from embodied_carbon.stages import life_cycle
 from embodied_carbon.steel import PILE_LENGTH_M
 from embodied_carbon.substitutions import rank_swaps
 
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data/out/cache"
-VERSION = 23  # bump when the takeoff changes, so old cached results are ignored
+VERSION = 24  # bump when the takeoff changes, so old cached results are ignored
 IMAGE_WIDTH_PX = 1400
 
 
@@ -277,6 +278,10 @@ def build_report(pdf_path, engine="hybrid"):
         "area_source": "measured to outside face"
         if r["walls"]
         else "read from drawing text",  # default; the app lets the user change it
+        # what the drawings themselves state, to check the measurement against:
+        # {"m2", "page", "words"} and {"n", "page", "words"}; None when not stated
+        "area_stated": stated_area(pdf_path),
+        "dwellings": dwellings(pdf_path, tuple(s["page_index"] + 1 for s in storeys)),
         "sheets": [
             {"sheet_no": x["sheet_no"], "title": x["title"], "page": x["page"]} for x in r["sheets"] if x["sheet_no"]
         ],
